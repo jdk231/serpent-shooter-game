@@ -1,5 +1,60 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Serpent shooter game
+# Serpent shooter game — *Star Serpent* (working title)
+
+A starfighter vs. a growing cosmic serpent. The serpent crawls out of a wormhole
+and winds down the screen toward your defense line; shoot its segments apart
+before its head gets through. Built as a web app you install to your iPhone home
+screen — no App Store, no ads, no energy timers.
 
 Created in [T3 Code](https://t3.codes).
+
+## Run it
+
+```sh
+npm install
+npm run dev        # prints a "Network" URL you can open on your phone
+```
+
+**Play on your iPhone while developing:** phone and PC on the same Wi-Fi, open
+the Network URL (e.g. `http://192.168.1.20:5173`) in Safari. If it won't load,
+allow Node.js through Windows Firewall (private networks).
+
+**Install it properly:** deploy (below), open the site in Safari, tap
+**Share → Add to Home Screen**. It then launches full-screen, works offline,
+and keeps your progress.
+
+## Deploy (GitHub Pages)
+
+Push this repo to GitHub, then in the repo's **Settings → Pages** set *Source*
+to **GitHub Actions**. Every push to `main`/`master` runs the tests, builds, and
+publishes to `https://<user>.github.io/<repo>/`.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with hot reload, reachable from your phone |
+| `npm test` | Unit tests for the game logic (path, serpent, levels) |
+| `npm run build` | Type-check and build to `dist/` |
+| `npm run preview` | Serve the built `dist/` (tests the offline service worker) |
+| `npm run icons` | Regenerate the home-screen icons in `public/icons/` |
+
+## Code map
+
+- `src/logic/` — pure game rules, no rendering (unit tested)
+  - `path.ts` arc-length path · `serpentine.ts` level path shape
+  - `worm.ts` serpent state: movement, gaps, knockback, head shield
+  - `levels.ts` difficulty curve · `save.ts` local save
+- `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Game`
+- `src/gfx/` — procedural art (no image files) and the starfield
+- `src/config.ts` — tuning knobs (fire rate, speeds, drag sensitivity…)
+- `public/` — PWA manifest, service worker, icons
+
+## Roadmap
+
+1. ~~Core loop: drag-to-fly ship, growing serpent, segments with HP, lose line~~
+2. Cargo pods → pick 1 of 3 upgrades (one reroll per round, rarity tiers)
+3. Sector design: path shapes, serpent types, star ratings, coin rewards
+4. Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot boxes
+5. Polish: sound, more effects, settings
