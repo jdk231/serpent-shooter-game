@@ -1,25 +1,31 @@
-/** Gameplay tuning. All distances are in game units (the game is 1080 wide). */
+/**
+ * Feel/feedback tuning. All distances are in game units (the game is 1080
+ * wide). Difficulty and upgrade numbers live in src/logic/balance.ts.
+ */
 export const TUNING = {
   segRadius: 36,
   headRadius: 50,
   spacing: 62,
-  knockback: 18,
+  /** Push-back per destroyed segment, px along the path. */
+  knockback: 10,
   knockbackSpeed: 240,
   catchUpSpeed: 520,
 
   bulletSpeed: 1900,
-  bulletRadius: 8,
-  bulletDamage: 1,
-  fireInterval: 0.11,
   gunOffset: 20,
 
   /** 1 = ship moves exactly as far as your finger. */
   dragSensitivity: 1.0,
   keyboardSpeed: 950,
   shipMarginX: 60,
+  /** Spore hit radius around the ship's centre (forgiving on purpose). */
+  shipHitRadius: 40,
+  /** Seconds of invulnerability after taking a hit. */
+  invulnTime: 1.6,
 
-  overchargeDuration: 6,
-  overchargeFireMult: 0.55,
+  /** Cargo capsule fall speed (px/s) and pickup radius. */
+  capsuleSpeed: 300,
+  capsulePickupRadius: 105,
 } as const;
 
 export const COLORS = {

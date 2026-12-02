@@ -268,6 +268,63 @@ export function makeTextures(scene: Phaser.Scene): void {
     }
   });
 
+  // Companion drone: small arrowhead, nose up.
+  make(scene, 'drone', 44, 48, (ctx) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,170,70,0.9)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#ffd08a';
+    ctx.beginPath();
+    ctx.moveTo(22, 4);
+    ctx.lineTo(40, 40);
+    ctx.lineTo(22, 32);
+    ctx.lineTo(4, 40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#7ff3ff';
+    ctx.beginPath();
+    ctx.arc(22, 22, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  make(scene, 'missile', 20, 44, (ctx, w, h) => {
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(1, h / w);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,200,110,0.95)');
+    g.addColorStop(0.7, 'rgba(255,120,40,0.45)');
+    g.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = g;
+    circle(ctx, 0, 0, w / 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Serpent spore: angry red-orange orb with a spiky rim, so it reads as "dodge me".
+  make(scene, 'spore', 64, 64, (ctx, w) => {
+    const c = w / 2;
+    const g = ctx.createRadialGradient(c, c, 2, c, c, c);
+    g.addColorStop(0, 'rgba(255,255,220,1)');
+    g.addColorStop(0.25, 'rgba(255,120,60,1)');
+    g.addColorStop(0.55, 'rgba(255,40,90,0.55)');
+    g.addColorStop(1, 'rgba(255,20,80,0)');
+    ctx.fillStyle = g;
+    circle(ctx, c, c, c);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,120,0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      ctx.moveTo(c + Math.cos(a) * 12, c + Math.sin(a) * 12);
+      ctx.lineTo(c + Math.cos(a) * 22, c + Math.sin(a) * 22);
+    }
+    ctx.stroke();
+  });
+
   make(scene, 'stars', 512, 512, (ctx, w, h) => {
     for (let i = 0; i < 160; i++) {
       const x = Math.random() * w;

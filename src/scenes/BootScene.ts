@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { makeIcons } from '../gfx/icons';
 import { makeTextures } from '../gfx/textures';
 
 export class BootScene extends Phaser.Scene {
@@ -8,6 +9,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     makeTextures(this);
+    makeIcons(this);
     this.scene.start('menu');
   }
 }

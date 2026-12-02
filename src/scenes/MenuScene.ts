@@ -73,7 +73,7 @@ export class MenuScene extends Phaser.Scene {
         H * 0.58 + 330,
         'Drag anywhere to fly — you fire automatically.\n' +
           'Destroy the serpent before it crosses the red line.\n' +
-          'Gold cargo pods overcharge your guns.',
+          'Catch falling cargo to pick upgrades. Dodge the spores!',
         { fontFamily: FONT, fontSize: '34px', color: '#aab4e8', align: 'center', lineSpacing: 14 },
       )
       .setOrigin(0.5, 0);

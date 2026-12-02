@@ -12,7 +12,7 @@ Created in [T3 Code](https://t3.codes).
 ## Run it
 
 ```sh
-npm install
+npm install        # needs Node 22+
 npm run dev        # prints a "Network" URL you can open on your phone
 ```
 
@@ -45,8 +45,11 @@ publishes to `https://<user>.github.io/<repo>/`.
 - `src/logic/` — pure game rules, no rendering (unit tested)
   - `path.ts` arc-length path · `serpentine.ts` level path shape
   - `worm.ts` serpent state: movement, gaps, knockback, head shield
-  - `levels.ts` difficulty curve · `save.ts` local save
+  - `levels.ts` difficulty curve · `balance.ts` core numbers · `save.ts` local save
+  - `upgrades.ts` upgrade cards, rarities, weapon stats
 - `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Game`
+- `src/game/` — special weapons, spores, beam effects
+- `src/ui/` — buttons and the upgrade picker
 - `src/gfx/` — procedural art (no image files) and the starfield
 - `src/config.ts` — tuning knobs (fire rate, speeds, drag sensitivity…)
 - `public/` — PWA manifest, service worker, icons
@@ -54,7 +57,7 @@ publishes to `https://<user>.github.io/<repo>/`.
 ## Roadmap
 
 1. ~~Core loop: drag-to-fly ship, growing serpent, segments with HP, lose line~~
-2. Cargo pods → pick 1 of 3 upgrades (one reroll per round, rarity tiers)
+2. ~~Cargo pods → pick 1 of 3 upgrades (one reroll per sector, rarity tiers), serpent spores, retuned difficulty~~
 3. Sector design: path shapes, serpent types, star ratings, coin rewards
 4. Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot boxes
 5. Polish: sound, more effects, settings

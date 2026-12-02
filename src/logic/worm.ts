@@ -1,3 +1,5 @@
+import { CHEST_HP_FACTOR } from './balance';
+
 export type SegmentKind = 'body' | 'chest';
 
 export interface Segment {
@@ -54,7 +56,7 @@ export class Worm {
     const variance = opts.hpVariance ?? 0.3;
     for (let i = 0; i < opts.count; i++) {
       const chest = opts.chestEvery > 0 && (i + 1) % opts.chestEvery === 0;
-      const scale = chest ? 1.5 : 1 - variance + rng() * variance * 2;
+      const scale = chest ? CHEST_HP_FACTOR : 1 - variance + rng() * variance * 2;
       const hp = Math.max(1, Math.round(opts.segmentHp * scale));
       this.segments.push({ id: i, kind: chest ? 'chest' : 'body', hp, maxHp: hp, d: -(i + 1) * opts.spacing });
     }
@@ -76,9 +78,15 @@ export class Worm {
     return remaining / (this.totalSegments + 1);
   }
 
-  update(dt: number): void {
+  /** Push the head back along the path (applied smoothly over the next frames). */
+  push(px: number): void {
+    if (px > 0) this.pendingKnockback += px;
+  }
+
+  /** @param speedMult slow effects, e.g. 0.7 = 30% slower */
+  update(dt: number, speedMult = 1): void {
     if (this.dead || dt <= 0) return;
-    let move = this.opts.speed * dt;
+    let move = this.opts.speed * Math.max(0, speedMult) * dt;
     if (this.pendingKnockback > 0) {
       const kb = Math.min(this.pendingKnockback, this.opts.knockbackSpeed * dt);
       this.pendingKnockback -= kb;

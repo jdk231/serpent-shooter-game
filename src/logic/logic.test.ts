@@ -119,7 +119,7 @@ describe('levelConfig', () => {
     for (let s = 1; s < 20; s++) {
       const a = levelConfig(s);
       const b = levelConfig(s + 1);
-      expect(b.segmentHp).toBeGreaterThanOrEqual(a.segmentHp);
+      expect(b.pressure).toBeGreaterThanOrEqual(a.pressure);
       expect(b.segments).toBeGreaterThanOrEqual(a.segments);
       expect(b.speed).toBeGreaterThanOrEqual(a.speed);
     }

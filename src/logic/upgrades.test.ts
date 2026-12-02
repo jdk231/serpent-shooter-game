@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import { BASE_DPS, HIT_RATE } from './balance';
+import { hpBudget, levelConfig } from './levels';
+import {
+  RARITY_INFO,
+  UPGRADES,
+  applyOffer,
+  blasterStats,
+  canTake,
+  newBuild,
+  rollHand,
+  rollRarity,
+  type Rarity,
+} from './upgrades';
+
+/** Deterministic RNG so the statistical tests are repeatable. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const def = (id: string) => UPGRADES.find((d) => d.id === id)!;
+
+describe('rarity', () => {
+  it('rolls rarities close to their weights', () => {
+    const rng = seeded(1);
+    const counts: Record<Rarity, number> = { common: 0, rare: 0, epic: 0, legendary: 0 };
+    const N = 50_000;
+    for (let i = 0; i < N; i++) counts[rollRarity(rng)]++;
+    for (const r of Object.keys(counts) as Rarity[]) {
+      expect(counts[r] / N).toBeCloseTo(RARITY_INFO[r].weight / 100, 1);
+    }
+  });
+
+  it('every card exists at one or more rarities and has an icon-friendly id', () => {
+    for (const d of UPGRADES) {
+      expect(d.rarities.length).toBeGreaterThan(0);
+      expect(d.id).toMatch(/^[a-z]+$/);
+    }
+  });
+
+  it('higher rarity gives a bigger stat boost', () => {
+    const amounts = (['common', 'rare', 'epic', 'legendary'] as const).map((r) => {
+      const b = newBuild();
+      applyOffer(b, { def: def('plasma'), rarity: r });
+      return b.damageMult;
+    });
+    for (let i = 1; i < amounts.length; i++) expect(amounts[i]).toBeGreaterThan(amounts[i - 1]);
+  });
+});
+
+describe('rollHand', () => {
+  it('deals three different cards', () => {
+    const rng = seeded(7);
+    for (let i = 0; i < 500; i++) {
+      const hand = rollHand(newBuild(), rng);
+      expect(hand).toHaveLength(3);
+      expect(new Set(hand.map((o) => o.def.id)).size).toBe(3);
+      for (const o of hand) expect(o.def.rarities).toContain(o.rarity);
+    }
+  });
+
+  it('never offers maxed-out cards', () => {
+    const b = newBuild();
+    b.shots = 7;
+    b.pierce = 4;
+    b.critChance = 0.75;
+    b.slow = 0.6;
+    b.weapons = { laser: 5, drones: 5, arc: 5, singularity: 5, lance: 5 };
+    b.taken = { overclock: 1, chrono: 1 };
+    const rng = seeded(3);
+    for (let i = 0; i < 300; i++) {
+      for (const o of rollHand(b, rng)) expect(canTake(o.def, b)).toBe(true);
+    }
+  });
+
+  it('still deals something when almost everything is maxed', () => {
+    const b = newBuild();
+    b.shots = 7;
+    b.pierce = 4;
+    b.critChance = 0.75;
+    b.slow = 0.6;
+    b.weapons = { laser: 5, drones: 5, arc: 5, singularity: 5, lance: 5 };
+    b.taken = { overclock: 1, chrono: 1 };
+    // Only Plasma Cells and Rapid Cycler remain.
+    const hand = rollHand(b, seeded(11));
+    expect(hand.map((o) => o.def.id).sort()).toEqual(['plasma', 'rapid']);
+  });
+});
+
+describe('weapon cards', () => {
+  it('first pick unlocks, later picks level up to the cap', () => {
+    const b = newBuild();
+    expect(def('laser').describe(b, 'rare')).toMatch(/NEW WEAPON/);
+    applyOffer(b, { def: def('laser'), rarity: 'rare' });
+    expect(b.weapons.laser).toBe(1);
+    expect(def('laser').describe(b, 'epic')).toMatch(/\+2 levels/);
+    applyOffer(b, { def: def('laser'), rarity: 'epic' });
+    applyOffer(b, { def: def('laser'), rarity: 'epic' });
+    expect(b.weapons.laser).toBe(5);
+    expect(canTake(def('laser'), b)).toBe(false);
+  });
+
+  it('Chrono Fracture queues a push-back and can only be taken once', () => {
+    const b = newBuild();
+    applyOffer(b, { def: def('chrono'), rarity: 'legendary' });
+    expect(b.pendingKnockback).toBeGreaterThan(0);
+    expect(b.slow).toBeCloseTo(0.25);
+    expect(canTake(def('chrono'), b)).toBe(false);
+  });
+
+  it('blaster stats reflect upgrades', () => {
+    const b = newBuild();
+    const before = blasterStats(b);
+    applyOffer(b, { def: def('rapid'), rarity: 'rare' });
+    applyOffer(b, { def: def('split'), rarity: 'epic' });
+    const after = blasterStats(b);
+    expect(after.interval).toBeLessThan(before.interval);
+    expect(after.shots).toBe(3);
+  });
+});
+
+describe('hpBudget', () => {
+  it('sizes the serpent so its total HP matches the pressure target', () => {
+    const level = levelConfig(1);
+    const pathLength = 4000;
+    const { segmentHp, headHp } = hpBudget(level, pathLength);
+    const chests = Math.floor(level.segments / level.chestEvery);
+    const total = (level.segments - chests) * segmentHp + chests * segmentHp * 1.5 + headHp;
+    const target = level.pressure * (pathLength / level.speed) * BASE_DPS * HIT_RATE;
+    expect(total / target).toBeCloseTo(1, 1);
+  });
+
+  it('gets tougher each sector', () => {
+    for (let s = 1; s < 20; s++) {
+      expect(levelConfig(s + 1).pressure).toBeGreaterThanOrEqual(levelConfig(s).pressure);
+      expect(levelConfig(s + 1).sporeInterval).toBeLessThanOrEqual(levelConfig(s).sporeInterval);
+    }
+  });
+});
