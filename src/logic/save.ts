@@ -80,6 +80,18 @@ export function writeSave(data: SaveData): void {
   }
 }
 
+/** Wipe all progress (sectors, stars, currencies, weapons). Settings are kept. */
+export function resetProgress(): SaveData {
+  const fresh = defaultSave();
+  writeSave(fresh);
+  try {
+    localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    // ignore
+  }
+  return fresh;
+}
+
 // ---------------------------------------------------------------------------
 // Progression rules
 

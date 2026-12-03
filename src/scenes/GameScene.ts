@@ -10,12 +10,14 @@ import { CRIT_MULT, HULL_MAX, REROLLS_PER_SECTOR } from '../logic/balance';
 import { sectorReward, type Reward } from '../logic/economy';
 import { hpBudget, levelConfig, levelSpeed, type LevelConfig } from '../logic/levels';
 import { Path, type Vec2 } from '../logic/path';
-import { applyReward, loadSave, permLevels, recordClear, unlockedWeapons, writeSave } from '../logic/save';
+import { anyUpgradeReady, applyReward, loadSave, permLevels, recordClear, unlockedWeapons, writeSave } from '../logic/save';
+import { getSettings, updateSettings } from '../logic/settings';
 import { buildShape, SHAPE_NAMES } from '../logic/shapes';
 import { FAR_LINE, STAR_GOALS, starGoals, type RunResult } from '../logic/stars';
-import { applyOffer, arcStats, blasterStats, newBuild, rollHand, type Build, type Offer } from '../logic/upgrades';
+import { applyOffer, arcStats, blasterStats, buildSummary, newBuild, rollHand, type Build, type Offer } from '../logic/upgrades';
 import { Worm, type Segment } from '../logic/worm';
 import { makeButton } from '../ui/button';
+import { confirmDialog, openSettings, overlay } from '../ui/overlays';
 import { UpgradePicker } from '../ui/upgradePicker';
 import { GOLD, GREY_STAR, rewardGrid, rewardGridHeight } from '../ui/widgets';
 
@@ -49,7 +51,7 @@ interface Capsule {
   t: number;
 }
 
-type State = 'play' | 'pick' | 'won' | 'lost';
+type State = 'play' | 'pick' | 'paused' | 'won' | 'lost';
 
 const ADD = Phaser.BlendModes.ADD;
 const BULLET_POOL = 240;
@@ -157,6 +159,11 @@ export class GameScene extends Phaser.Scene {
   private state: State = 'play';
   /** Furthest the head has been along its route (0–1), for the third star. */
   private maxProgress = 0;
+  private pauseMenu: Phaser.GameObjects.Container | null = null;
+  /** Counting down 3-2-1 after unpausing. */
+  private resuming = false;
+  private hint: Phaser.GameObjects.Container | null = null;
+  private hintDrag = 0;
   private readonly tmp: Vec2 = { x: 0, y: 0 };
 
   constructor() {
@@ -175,6 +182,10 @@ export class GameScene extends Phaser.Scene {
     this.hullIcons = [];
     this.build = newBuild(permLevels(save));
     this.maxProgress = 0;
+    this.pauseMenu = null;
+    this.resuming = false;
+    this.hint = null;
+    this.hintDrag = 0;
     this.state = 'play';
     this.fireTimer = 0;
     this.gunSide = 1;
@@ -314,7 +325,13 @@ export class GameScene extends Phaser.Scene {
       pushBack: (px) => this.worm.push(px),
       burst: (kind, x, y) => this.burst(kind, x, y),
     };
+    // Leaving the app (home button, notification, lock) pauses the run.
+    const autoPause = () => this.pause();
+    this.game.events.on(Phaser.Core.Events.HIDDEN, autoPause);
+    this.game.events.on(Phaser.Core.Events.BLUR, autoPause);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off(Phaser.Core.Events.HIDDEN, autoPause);
+      this.game.events.off(Phaser.Core.Events.BLUR, autoPause);
       this.weapons.forEach((w) => w.destroy());
       this.picker.hide();
     });
@@ -327,8 +344,17 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < HULL_MAX; i++) {
       this.hullIcons.push(this.add.image(62 + i * 56, L.hudY + 62, 'ship').setScale(0.3).setDepth(100));
     }
-    const barW = 480;
-    const barX = W - 40 - barW;
+    // Pause button, top-right; the serpent bar sits to its left.
+    const pauseX = W - 86;
+    const pauseBtn = makeButton(this, pauseX, L.hudY + 4, '', () => this.pause(), {
+      width: 110,
+      height: 100,
+      color: 0x8a93c9,
+      depth: 100,
+    });
+    for (const dx of [-13, 13]) pauseBtn.add(this.add.rectangle(dx, 0, 14, 44, 0xffffff));
+    const barW = 420;
+    const barX = pauseX - 55 - 30 - barW;
     this.add
       .text(barX, L.hudY - 34, 'SERPENT', { fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#c9a3ff' })
       .setOrigin(0, 0.5)
@@ -350,7 +376,8 @@ export class GameScene extends Phaser.Scene {
 
     // --- Input: relative drag, so your thumb never hides the ship -------
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (this.dragId !== null || this.state !== 'play') return;
+      // Touches during the resume countdown count, so you can be ready to fly.
+      if (this.dragId !== null || (this.state !== 'play' && !this.resuming)) return;
       this.dragId = p.id;
       this.lastX = p.x;
       this.lastY = p.y;
@@ -368,13 +395,18 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerup', release);
     this.input.on('pointerupoutside', release);
     this.cursors = this.input.keyboard?.createCursorKeys();
+    this.input.keyboard?.on('keydown-ESC', () => (this.state === 'paused' && !this.resuming ? this.resume() : this.pause()));
+    this.input.keyboard?.on('keydown-P', () => (this.state === 'paused' && !this.resuming ? this.resume() : this.pause()));
+
+    if (this.level.sector === 1 && !getSettings().tutorialDone) this.showHint();
   }
 
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(deltaMs, 50) / 1000;
     this.backdrop.update(dt);
+    this.showHp = getSettings().hpNumbers;
     this.wormhole.rotation -= 1.4 * dt;
-    if (this.state === 'pick') return; // frozen while choosing an upgrade
+    if (this.state === 'pick' || this.state === 'paused') return; // frozen while choosing or paused
 
     const playing = this.state === 'play';
     if (playing) {
@@ -424,6 +456,8 @@ export class GameScene extends Phaser.Scene {
     this.views.set(seg.id, { sprite, label, color, flash: 0, flashing: false, lastHp: seg.hp, x: -200, y: -200, hittable: false });
   }
 
+  private showHp = true;
+
   /** Position sprites along the path and rebuild this frame's target list. */
   private layoutWorm(dt: number): void {
     const spacing = TUNING.spacing;
@@ -459,7 +493,7 @@ export class GameScene extends Phaser.Scene {
         v.lastHp = seg.hp;
         v.label.setText(formatHp(seg.hp));
       }
-      v.label.setPosition(p.x, p.y).setVisible(emerge >= 1);
+      v.label.setPosition(p.x, p.y).setVisible(emerge >= 1 && this.showHp);
     }
 
     if (!this.worm.dead) {
@@ -528,7 +562,7 @@ export class GameScene extends Phaser.Scene {
   private onHeadKilled(): void {
     this.emitBody.explode(80, this.head.x, this.head.y);
     this.emitGold.explode(40, this.head.x, this.head.y);
-    this.cameras.main.shake(350, 0.012);
+    this.shake(350, 0.012);
     this.head.setVisible(false);
     this.shield.setVisible(false);
     this.headLabel.setVisible(false);
@@ -547,8 +581,13 @@ export class GameScene extends Phaser.Scene {
 
   private updateShip(dt: number): void {
     const L = getLayout();
-    let dx = this.pendX * TUNING.dragSensitivity;
-    let dy = this.pendY * TUNING.dragSensitivity;
+    const sens = getSettings().dragSensitivity;
+    let dx = this.pendX * sens;
+    let dy = this.pendY * sens;
+    if (this.hint) {
+      this.hintDrag += Math.abs(this.pendX) + Math.abs(this.pendY);
+      if (this.hintDrag > 160) this.dismissHint();
+    }
     this.pendX = 0;
     this.pendY = 0;
     if (this.cursors) {
@@ -686,10 +725,17 @@ export class GameScene extends Phaser.Scene {
     this.hull--;
     this.invuln = TUNING.invulnTime;
     this.emitFire.explode(20, this.ship.x, this.ship.y);
-    this.cameras.main.shake(200, 0.008);
-    this.cameras.main.flash(120, 255, 60, 90);
+    this.shake(200, 0.008);
+    this.flash(120, 255, 60, 90);
     const icon = this.hullIcons[this.hull];
     if (icon) icon.setTint(0x333344).setAlpha(0.5);
+    if (this.hull === 1) {
+      // Last hull point: make it obvious.
+      const last = this.hullIcons[0];
+      last.setTint(0xff5577);
+      this.tweens.add({ targets: last, scale: 0.4, duration: 300, yoyo: true, repeat: -1 });
+      this.toast('HULL CRITICAL', '#ff5577');
+    }
     if (this.hull <= 0) this.finish(false, 'destroyed');
   }
 
@@ -857,8 +903,8 @@ export class GameScene extends Phaser.Scene {
     writeSave(save);
 
     if (!win) {
-      this.cameras.main.shake(450, 0.014);
-      this.cameras.main.flash(300, 255, 40, 80);
+      this.shake(450, 0.014);
+      this.flash(300, 255, 40, 80);
       if (reason === 'destroyed') {
         this.emitFire.explode(60, this.ship.x, this.ship.y);
         this.ship.setVisible(false);
@@ -932,6 +978,20 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
     y += 40;
     rewardGrid(this, W / 2, y, reward, D + 2, win ? 1200 : 300);
     y += rewardGridHeight(reward);
+    if (anyUpgradeReady(loadSave())) {
+      const tip = this.add
+        .text(W / 2, y + 50, '▲ Weapon upgrade ready in the Hangar!', {
+          fontFamily: FONT,
+          fontSize: '32px',
+          fontStyle: 'bold',
+          color: '#3ddc84',
+        })
+        .setOrigin(0.5)
+        .setDepth(D + 2)
+        .setAlpha(0);
+      this.tweens.add({ targets: tip, alpha: 1, delay: win ? 2000 : 800, duration: 400 });
+      y += 70;
+    }
 
     // Buttons, kept clear of the home bar.
     const rowY = Math.max(y + 290, Math.min(H - L.safeBottom - 110, y + 400));
@@ -960,5 +1020,183 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
         fontSize: 36,
       });
     });
+  }
+
+  // ---------------------------------------------------------------------
+  // Pause menu, settings, hint
+
+  private shake(duration: number, intensity: number): void {
+    if (getSettings().screenShake) this.cameras.main.shake(duration, intensity);
+  }
+
+  private flash(duration: number, r: number, g: number, b: number): void {
+    if (getSettings().screenShake) this.cameras.main.flash(duration, r, g, b);
+  }
+
+  private pause(): void {
+    if (this.state !== 'play') return;
+    this.state = 'paused';
+    this.dragId = null;
+    this.pendX = 0;
+    this.pendY = 0;
+    this.showPauseMenu();
+  }
+
+  private showPauseMenu(): void {
+    const L = getLayout();
+    const W = L.width;
+    const H = L.height;
+    const D = 250;
+    this.pauseMenu?.destroy();
+    const root = overlay(this, D, 0.8);
+    this.pauseMenu = root;
+
+    let y = Math.max(L.safeTop + 150, H * 0.13);
+    root.add(
+      this.add
+        .text(W / 2, y, 'PAUSED', { fontFamily: FONT, fontSize: '110px', fontStyle: 'bold', color: '#e9fbff' })
+        .setOrigin(0.5)
+        .setShadow(0, 0, '#4fd8ff', 24, false, true),
+    );
+    y += 110;
+    const serpent = this.level.serpent;
+    root.add(
+      this.add
+        .text(W / 2, y, `Sector ${this.level.sector} · ${serpent.name} · ${SHAPE_NAMES[this.level.shape]}`, {
+          fontFamily: FONT,
+          fontSize: '32px',
+          color: '#8a93c9',
+        })
+        .setOrigin(0.5),
+    );
+    y += 50;
+    root.add(
+      this.add
+        .text(W / 2, y, serpent.blurb.replace(/^BOSS: /, ''), {
+          fontFamily: FONT,
+          fontSize: '28px',
+          color: '#6b7299',
+          align: 'center',
+          wordWrap: { width: 900 },
+        })
+        .setOrigin(0.5, 0),
+    );
+    y += 110;
+
+    // What you've picked up this sector.
+    const lines = buildSummary(this.build);
+    root.add(
+      this.add
+        .text(W / 2, y, 'THIS SECTOR', { fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color: '#ffd75a' })
+        .setOrigin(0.5),
+    );
+    y += 44;
+    const summary = lines.length ? lines.join('   ·   ') : 'No upgrades yet. Catch falling cargo!';
+    const summaryText = this.add
+      .text(W / 2, y, summary, {
+        fontFamily: FONT,
+        fontSize: '30px',
+        color: '#c6cff5',
+        align: 'center',
+        lineSpacing: 10,
+        wordWrap: { width: 940 },
+      })
+      .setOrigin(0.5, 0);
+    root.add(summaryText);
+    y += summaryText.height + 50;
+    root.add(
+      this.add
+        .text(W / 2, y, `Hull ${this.hull}/${HULL_MAX}   ·   Rerolls left ${this.rerollsLeft}`, {
+          fontFamily: FONT,
+          fontSize: '30px',
+          color: '#8a93c9',
+        })
+        .setOrigin(0.5),
+    );
+
+    const by = Math.max(y + 170, H * 0.56);
+    root.add(makeButton(this, W / 2, by, 'RESUME', () => this.resume(), { color: COLORS.cyan }));
+    const small = { width: 560, height: 104, fontSize: 40, color: 0x8a93c9 };
+    root.add(
+      makeButton(this, W / 2, by + 160, 'SETTINGS', () => openSettings(this, { depth: D + 20 }), small),
+    );
+    root.add(
+      makeButton(
+        this,
+        W / 2,
+        by + 290,
+        'RESTART SECTOR',
+        () =>
+          confirmDialog(this, D + 20, 'Restart sector?', 'You will lose this run’s upgrades.', 'RESTART', () =>
+            this.scene.restart({ sector: this.level.sector }),
+          ),
+        small,
+      ),
+    );
+    root.add(
+      makeButton(
+        this,
+        W / 2,
+        by + 420,
+        'QUIT TO MENU',
+        () =>
+          confirmDialog(this, D + 20, 'Quit sector?', 'This run ends with no rewards.', 'QUIT', () => this.scene.start('menu')),
+        { ...small, color: COLORS.danger },
+      ),
+    );
+  }
+
+  /** Close the pause menu and count down so you aren't hit the instant play resumes. */
+  private resume(): void {
+    if (this.state !== 'paused' || this.resuming) return;
+    this.pauseMenu?.destroy();
+    this.pauseMenu = null;
+    this.resuming = true;
+    const L = getLayout();
+    const steps = ['3', '2', '1'];
+    steps.forEach((label, i) => {
+      this.time.delayedCall(i * 420, () => {
+        const t = this.add
+          .text(L.width / 2, L.height * 0.45, label, { fontFamily: FONT, fontSize: '180px', fontStyle: 'bold', color: '#e9fbff' })
+          .setOrigin(0.5)
+          .setDepth(240)
+          .setShadow(0, 0, '#4fd8ff', 30, false, true);
+        this.tweens.add({ targets: t, scale: 1.6, alpha: 0, duration: 400, onComplete: () => t.destroy() });
+      });
+    });
+    this.time.delayedCall(steps.length * 420, () => {
+      this.resuming = false;
+      this.pendX = 0;
+      this.pendY = 0;
+      if (this.state === 'paused') this.state = 'play';
+    });
+  }
+
+  /** First run only: show how to fly until the player has dragged a bit. */
+  private showHint(): void {
+    const L = getLayout();
+    const W = L.width;
+    const y = (L.zoneTop + L.zoneBottom) / 2 - 40;
+    const text = this.add
+      .text(0, -120, 'DRAG ANYWHERE TO FLY', { fontFamily: FONT, fontSize: '46px', fontStyle: 'bold', color: '#ffffff' })
+      .setOrigin(0.5)
+      .setShadow(0, 0, '#000000', 14, false, true);
+    const sub = this.add
+      .text(0, -66, 'Your ship fires on its own', { fontFamily: FONT, fontSize: '30px', color: '#aab4e8' })
+      .setOrigin(0.5)
+      .setShadow(0, 0, '#000000', 12, false, true);
+    const finger = this.add.circle(-160, 60, 34, 0xffffff, 0.85).setStrokeStyle(6, 0x4fd8ff);
+    const trail = this.add.rectangle(0, 60, 320, 8, 0x4fd8ff, 0.4);
+    this.hint = this.add.container(W / 2, y, [trail, finger, text, sub]).setDepth(120);
+    this.tweens.add({ targets: finger, x: 160, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+  }
+
+  private dismissHint(): void {
+    if (!this.hint) return;
+    const hint = this.hint;
+    this.hint = null;
+    updateSettings({ tutorialDone: true });
+    this.tweens.killTweensOf(hint.list);
+    this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() });
   }
 }

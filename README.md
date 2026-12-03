@@ -49,11 +49,11 @@ publishes to `https://<user>.github.io/<repo>/`.
   - `levels.ts` sector plan + difficulty curve · `balance.ts` core numbers
   - `upgrades.ts` in-run upgrade cards, rarities, weapon stats
   - `stars.ts` star goals · `economy.ts` weapon unlocks, upgrade costs, rewards, crates
-  - `save.ts` local save (v2, migrates v1) and progression rules
+  - `save.ts` local save (v2, migrates v1) and progression rules · `settings.ts` player settings
 - `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Sectors`,
   `Hangar` (permanent upgrades), `Crates` (loot crates), `Game`
 - `src/game/` — special weapons, spores, beam effects
-- `src/ui/` — buttons and the upgrade picker
+- `src/ui/` — buttons, the upgrade picker, dialogs and the settings panel
 - `src/gfx/` — procedural art (no image files) and the starfield
 - `src/config.ts` — tuning knobs (fire rate, speeds, drag sensitivity…)
 - `public/` — PWA manifest, service worker, icons
@@ -64,5 +64,6 @@ publishes to `https://<user>.github.io/<repo>/`.
 2. ~~Cargo pods → pick 1 of 3 upgrades (one reroll per sector, rarity tiers), serpent spores, retuned difficulty~~
 3. ~~Sector design: path shapes, serpent types, bosses, star ratings, coin rewards~~
 4. ~~Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot crates~~
-5. Polish: sound, pause, settings, more effects
-6. Balance pass from playtesting
+5. ~~Quality of life: pause menu, auto-pause, settings, first-run hint~~
+6. Polish: sound, more effects
+7. Balance pass from playtesting

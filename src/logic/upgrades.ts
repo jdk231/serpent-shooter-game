@@ -296,6 +296,28 @@ export function applyOffer(b: Build, offer: Offer): void {
   b.taken[offer.def.id] = (b.taken[offer.def.id] ?? 0) + 1;
 }
 
+/** Short lines describing what this run's upgrades add up to (for the pause menu). */
+export function buildSummary(b: Build): string[] {
+  const lines: string[] = [];
+  const names: Record<WeaponId, string> = {
+    laser: 'Ricochet Laser',
+    drones: 'Swarm Drones',
+    arc: 'Arc Coil',
+    singularity: 'Singularity',
+    lance: 'Nova Lance',
+  };
+  for (const id of Object.keys(names) as WeaponId[]) {
+    if (b.weapons[id] > 0) lines.push(`${names[id]} LV ${b.weapons[id]}`);
+  }
+  if (b.damageMult > 1) lines.push(`Damage +${pct(b.damageMult - 1)}`);
+  if (b.fireRateMult > 1) lines.push(`Fire rate +${pct(b.fireRateMult - 1)}`);
+  if (b.shots > 1) lines.push(`${b.shots} shots per volley`);
+  if (b.pierce > 0) lines.push(`Pierce ${b.pierce}`);
+  if (b.critChance > 0) lines.push(`Crit chance ${pct(b.critChance)}`);
+  if (b.slow > 0) lines.push(`Serpent slowed ${pct(b.slow)}`);
+  return lines;
+}
+
 // ---------------------------------------------------------------------------
 // Effective weapon stats
 

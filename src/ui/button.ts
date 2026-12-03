@@ -72,7 +72,9 @@ export function makeButton(
     container.setScale(1);
     if (!pressed) return;
     pressed = false;
-    onClick();
+    // Run after Phaser finishes dispatching this tap: the handler may destroy
+    // this button (closing a dialog, rebuilding a panel, changing scene).
+    queueMicrotask(onClick);
   });
   return container;
 }

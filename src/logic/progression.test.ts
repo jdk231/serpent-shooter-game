@@ -11,7 +11,9 @@ import {
   unlockedWeapons,
   upgradeWeapon,
 } from './save';
+import { clampSensitivity, defaultSettings, parseSettings } from './settings';
 import { FAR_LINE, starCount, starGoals } from './stars';
+import { UPGRADES, applyOffer, buildSummary, newBuild } from './upgrades';
 
 describe('save', () => {
   it('starts with three weapons unlocked and a crate’s worth of diamonds', () => {
@@ -141,5 +143,26 @@ describe('rewards', () => {
     expect(s.coins).toBe(50);
     expect(s.diamonds).toBe(STARTING_DIAMONDS + 4);
     expect(s.weapons.laser.cards).toBe(3);
+  });
+});
+
+describe('settings', () => {
+  it('fills in defaults and clamps sensitivity to its steps', () => {
+    expect(parseSettings(null)).toEqual(defaultSettings());
+    expect(parseSettings({ dragSensitivity: 9, screenShake: false }).dragSensitivity).toBe(2.5);
+    expect(parseSettings({ screenShake: false }).screenShake).toBe(false);
+    expect(parseSettings({ hpNumbers: 'yes' }).hpNumbers).toBe(true);
+    expect(clampSensitivity(1.1)).toBe(1);
+    expect(clampSensitivity(0.1)).toBe(0.5);
+  });
+});
+
+describe('buildSummary', () => {
+  it('is empty for a fresh run and lists what was picked', () => {
+    const b = newBuild();
+    expect(buildSummary(b)).toEqual([]);
+    applyOffer(b, { def: UPGRADES.find((d) => d.id === 'plasma')!, rarity: 'rare' });
+    applyOffer(b, { def: UPGRADES.find((d) => d.id === 'laser')!, rarity: 'rare' });
+    expect(buildSummary(b)).toEqual(['Ricochet Laser LV 1', 'Damage +30%']);
   });
 });

@@ -6,6 +6,7 @@ import { levelConfig } from '../logic/levels';
 import { anyUpgradeReady, loadSave } from '../logic/save';
 import { SHAPE_NAMES } from '../logic/shapes';
 import { makeButton } from '../ui/button';
+import { openSettings } from '../ui/overlays';
 import { currencyBar, starRow } from '../ui/widgets';
 
 export class MenuScene extends Phaser.Scene {
@@ -26,6 +27,14 @@ export class MenuScene extends Phaser.Scene {
     this.orbs = [];
     this.t = 0;
     currencyBar(this, save);
+    makeButton(
+      this,
+      100,
+      L.hudY,
+      '⚙',
+      () => openSettings(this, { depth: 500, allowReset: true, onReset: () => this.scene.restart() }),
+      { width: 130, height: 96, fontSize: 56, color: 0x8a93c9, depth: 60 },
+    );
 
     // A little serpent swimming across the title screen.
     for (let i = 0; i < 14; i++) {
