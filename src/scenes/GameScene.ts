@@ -7,14 +7,17 @@ import { NovaLance, RicochetLaser, Singularity, SwarmDrones, type Weapon } from 
 import { makeBackdrop, type Backdrop } from '../gfx/backdrop';
 import { getLayout } from '../layout';
 import { CRIT_MULT, HULL_MAX, REROLLS_PER_SECTOR } from '../logic/balance';
-import { hpBudget, levelConfig, type LevelConfig } from '../logic/levels';
+import { sectorReward, type Reward } from '../logic/economy';
+import { hpBudget, levelConfig, levelSpeed, type LevelConfig } from '../logic/levels';
 import { Path, type Vec2 } from '../logic/path';
-import { loadSave, writeSave } from '../logic/save';
-import { buildSerpentine } from '../logic/serpentine';
+import { applyReward, loadSave, permLevels, recordClear, unlockedWeapons, writeSave } from '../logic/save';
+import { buildShape, SHAPE_NAMES } from '../logic/shapes';
+import { FAR_LINE, STAR_GOALS, starGoals, type RunResult } from '../logic/stars';
 import { applyOffer, arcStats, blasterStats, newBuild, rollHand, type Build, type Offer } from '../logic/upgrades';
 import { Worm, type Segment } from '../logic/worm';
 import { makeButton } from '../ui/button';
 import { UpgradePicker } from '../ui/upgradePicker';
+import { GOLD, GREY_STAR, rewardGrid, rewardGridHeight } from '../ui/widgets';
 
 interface SegView {
   sprite: Phaser.GameObjects.Image;
@@ -68,11 +71,12 @@ function hsvToInt(h: number, s: number, v: number): number {
   return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
 }
 
-/** Body colours ripple between magenta and blue along the serpent. */
-function bodyColor(i: number): number {
+/** Body colours ripple through the serpent type's hue range along its length. */
+function bodyColor(i: number, hues: readonly [number, number], saturation: number): number {
   const t = (i % 28) / 28;
   const tri = 1 - Math.abs(2 * t - 1);
-  return hsvToInt(0.87 - 0.25 * tri, 0.62, 1);
+  const h = hues[0] + (hues[1] - hues[0]) * tri;
+  return hsvToInt(((h % 1) + 1) % 1, saturation, 1);
 }
 
 function formatHp(hp: number): string {
@@ -151,6 +155,8 @@ export class GameScene extends Phaser.Scene {
   private emitFire!: Phaser.GameObjects.Particles.ParticleEmitter;
 
   private state: State = 'play';
+  /** Furthest the head has been along its route (0–1), for the third star. */
+  private maxProgress = 0;
   private readonly tmp: Vec2 = { x: 0, y: 0 };
 
   constructor() {
@@ -159,14 +165,16 @@ export class GameScene extends Phaser.Scene {
 
   /** Scene instances are reused between runs, so reset all per-run state here. */
   init(data: { sector?: number }): void {
-    this.level = levelConfig(data.sector ?? loadSave().sector);
+    const save = loadSave();
+    this.level = levelConfig(data.sector ?? save.unlockedSector);
     this.views = new Map();
     this.targets = [];
     this.bullets = [];
     this.capsules = [];
     this.weapons = [];
     this.hullIcons = [];
-    this.build = newBuild();
+    this.build = newBuild(permLevels(save));
+    this.maxProgress = 0;
     this.state = 'play';
     this.fireTimer = 0;
     this.gunSide = 1;
@@ -191,7 +199,7 @@ export class GameScene extends Phaser.Scene {
 
     // --- Path & track ---------------------------------------------------
     this.path = new Path(
-      buildSerpentine({
+      buildShape(this.level.shape, {
         left: 70,
         right: W - 70,
         top: L.pathTop,
@@ -207,6 +215,11 @@ export class GameScene extends Phaser.Scene {
       const p = this.path.pointAt(d, this.tmp);
       track.fillCircle(p.x, p.y, 4);
     }
+    // Gold marker: stop the head before it gets here for the third star.
+    const mark = this.path.pointAt(this.path.length * FAR_LINE, this.tmp);
+    const markGlow = this.add.image(mark.x, mark.y, 'glow').setTint(GOLD).setScale(1.1).setAlpha(0.5).setBlendMode(ADD).setDepth(1);
+    this.add.image(mark.x, mark.y, 'star').setTint(GOLD).setScale(0.42).setDepth(2).setAlpha(0.9);
+    this.tweens.add({ targets: markGlow, alpha: 0.15, duration: 900, yoyo: true, repeat: -1 });
 
     // --- Defense line ---------------------------------------------------
     this.defenseGlow = this.add
@@ -218,22 +231,25 @@ export class GameScene extends Phaser.Scene {
     this.defenseLine = this.add.rectangle(W / 2, L.defenseY, W, 5, COLORS.danger).setDepth(3);
 
     // --- Serpent --------------------------------------------------------
-    const hp = hpBudget(this.level, this.path.length);
+    const hp = hpBudget(this.level);
     this.worm = new Worm({
       count: this.level.segments,
       segmentHp: hp.segmentHp,
       headHp: hp.headHp,
-      speed: this.level.speed,
+      speed: levelSpeed(this.level, this.path.length),
       spacing: TUNING.spacing,
       chestEvery: this.level.chestEvery,
+      armorEvery: this.level.serpent.armorEvery,
+      armorFactor: this.level.serpent.armorFactor,
       knockback: TUNING.knockback,
       knockbackSpeed: TUNING.knockbackSpeed,
       catchUpSpeed: TUNING.catchUpSpeed,
     });
     this.worm.segments.forEach((seg, i) => this.createView(seg, i));
 
-    this.head = this.add.image(-300, -300, 'head').setDepth(15);
-    this.shield = this.add.image(-300, -300, 'ring').setBlendMode(ADD).setDepth(16);
+    const headScale = this.level.serpent.headScale;
+    this.head = this.add.image(-300, -300, 'head').setDepth(15).setScale(headScale);
+    this.shield = this.add.image(-300, -300, 'ring').setBlendMode(ADD).setDepth(16).setScale(headScale);
     this.headLabel = this.add
       .text(0, 0, '', { fontFamily: FONT, fontSize: '38px', fontStyle: 'bold', color: '#fff7a0', stroke: '#2a0636', strokeThickness: 8 })
       .setOrigin(0.5)
@@ -264,7 +280,8 @@ export class GameScene extends Phaser.Scene {
           emitting: false,
         })
         .setDepth(40);
-    this.emitBody = burst([0xff4fd8, 0xc85cff, 0x8f6bff, 0xffffff], 520, 1.6);
+    const { hues, saturation } = this.level.serpent;
+    this.emitBody = burst([0, 7, 14].map((i) => bodyColor(i, hues, saturation)).concat(0xffffff), 520, 1.6);
     this.emitGold = burst([0xffc93c, 0xfff2b0, 0xffffff], 620, 1.9);
     this.emitHit = burst([0x9ff0ff, 0xffffff], 220, 0.8);
     this.emitVoid = burst([0x7a3cff, 0xb07bff, 0x000000], 380, 1.6);
@@ -272,7 +289,13 @@ export class GameScene extends Phaser.Scene {
 
     // --- Combat systems -------------------------------------------------
     this.beams = new Beams(this, 23);
-    this.spores = new Spores(this, this.level.sporeInterval, this.level.sporeSpeed, { width: W, height: H });
+    this.spores = new Spores(
+      this,
+      this.level.sporeInterval,
+      this.level.sporeSpeed,
+      { width: W, height: H },
+      this.level.serpent.sporeVolley,
+    );
     this.picker = new UpgradePicker(this);
     this.weapons = [new RicochetLaser(), new SwarmDrones(), new Singularity(), new NovaLance()];
     const scene = this;
@@ -313,7 +336,17 @@ export class GameScene extends Phaser.Scene {
     this.add.rectangle(barX, L.hudY + 6, barW, 22, 0x1b1f3a).setOrigin(0, 0.5).setStrokeStyle(3, 0x4a3f8a).setDepth(100);
     this.progressFill = this.add.rectangle(barX, L.hudY + 6, barW, 22, COLORS.magenta).setOrigin(0, 0.5).setDepth(101);
 
-    this.banner(`SECTOR ${this.level.sector}`, '#e9fbff');
+    const serpent = this.level.serpent;
+    this.add
+      .text(40, L.hudY + 118, serpent.name, { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: serpent.boss ? '#ff7a8f' : '#8a93c9' })
+      .setOrigin(0, 0.5)
+      .setDepth(100);
+    if (serpent.boss) {
+      this.banner('⚠ WARNING ⚠', '#ff5577');
+      this.time.delayedCall(1300, () => this.banner(serpent.name.toUpperCase(), '#ff7a8f', serpent.blurb.replace(/^BOSS: /, '')));
+    } else {
+      this.banner(`SECTOR ${this.level.sector}`, '#e9fbff', `${serpent.name} · ${SHAPE_NAMES[this.level.shape]}`);
+    }
 
     // --- Input: relative drag, so your thumb never hides the ship -------
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -348,6 +381,7 @@ export class GameScene extends Phaser.Scene {
       this.updateShip(dt);
       const drag = this.weapons.reduce((m, w) => m * (w.drag ?? 1), 1);
       this.worm.update(dt, (1 - this.build.slow) * drag);
+      this.maxProgress = Math.max(this.maxProgress, this.worm.headD / this.path.length);
     }
     this.layoutWorm(dt);
     if (playing) {
@@ -367,9 +401,11 @@ export class GameScene extends Phaser.Scene {
 
   private createView(seg: Segment, index: number): void {
     const chest = seg.kind === 'chest';
-    const color = chest ? 0xffffff : bodyColor(index);
+    const plain = chest || seg.kind === 'armor';
+    const { hues, saturation } = this.level.serpent;
+    const color = plain ? 0xffffff : bodyColor(index, hues, saturation);
     const sprite = this.add
-      .image(-200, -200, chest ? 'pod' : 'orb')
+      .image(-200, -200, chest ? 'pod' : seg.kind === 'armor' ? 'plate' : 'orb')
       .setTint(color)
       .setDepth(10 - index * 0.001)
       .setVisible(false);
@@ -378,8 +414,8 @@ export class GameScene extends Phaser.Scene {
         fontFamily: FONT,
         fontSize: '28px',
         fontStyle: 'bold',
-        color: chest ? '#4a2600' : '#ffffff',
-        stroke: chest ? '#fff3c4' : '#1a0630',
+        color: chest ? '#4a2600' : seg.kind === 'armor' ? '#1a1f3a' : '#ffffff',
+        stroke: chest ? '#fff3c4' : seg.kind === 'armor' ? '#e8eeff' : '#1a0630',
         strokeThickness: 6,
       })
       .setOrigin(0.5)
@@ -432,20 +468,23 @@ export class GameScene extends Phaser.Scene {
       this.head.setPosition(hp.x, hp.y).setRotation(this.path.angleAt(this.worm.headD)).setAlpha(appear);
       this.headFlash = Math.max(0, this.headFlash - dt);
       if (this.headFlash > 0) this.head.setTintFill(0xffffff);
-      else this.head.clearTint();
+      else this.head.setTint(this.level.serpent.headTint);
 
       const shielded = !this.worm.headVulnerable;
       this.shield.setVisible(shielded);
       if (shielded) {
         this.shield.setPosition(hp.x, hp.y).setAlpha(0.45 + 0.25 * Math.sin(this.time.now / 180));
       } else {
-        targets.push({ id: HEAD_ID, x: hp.x, y: hp.y, r: TUNING.headRadius, d: this.worm.headD });
+        targets.push({ id: HEAD_ID, x: hp.x, y: hp.y, r: TUNING.headRadius * this.level.serpent.headScale, d: this.worm.headD });
         if (!this.headExposedShown) {
           this.headExposedShown = true;
           this.banner('SHIELD DOWN!', '#ffd75a');
           this.emitHit.explode(30, hp.x, hp.y);
         }
-        this.headLabel.setVisible(true).setPosition(hp.x, hp.y - 82).setText(formatHp(this.worm.headHp));
+        this.headLabel
+          .setVisible(true)
+          .setPosition(hp.x, hp.y - 82 * this.level.serpent.headScale)
+          .setText(formatHp(this.worm.headHp));
       }
     }
     this.targets = targets;
@@ -474,6 +513,9 @@ export class GameScene extends Phaser.Scene {
     if (segment.kind === 'chest') {
       this.emitGold.explode(30, v.x, v.y);
       this.spawnCapsule(v.x, v.y);
+    } else if (segment.kind === 'armor') {
+      this.emitHit.explode(18, v.x, v.y);
+      this.emitBody.explode(8, v.x, v.y);
     } else {
       this.emitBody.explode(14, v.x, v.y);
     }
@@ -747,17 +789,25 @@ export class GameScene extends Phaser.Scene {
     this.progressFill.scaleX = this.worm.remainingFraction;
   }
 
-  private banner(text: string, color: string): void {
+  private banner(text: string, color: string, sub?: string): void {
     const L = getLayout();
-    const label = this.add
-      .text(L.width / 2, L.height * 0.45, text, { fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color })
-      .setOrigin(0.5)
-      .setDepth(150)
-      .setScale(0.6)
-      .setAlpha(0);
-    label.setShadow(0, 0, '#000000', 18, false, true);
+    const parts: Phaser.GameObjects.Text[] = [
+      this.add
+        .text(0, 0, text, { fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color })
+        .setOrigin(0.5)
+        .setShadow(0, 0, '#000000', 18, false, true),
+    ];
+    if (sub) {
+      parts.push(
+        this.add
+          .text(0, 86, sub, { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#c6cff5', align: 'center', wordWrap: { width: 900 } })
+          .setOrigin(0.5, 0)
+          .setShadow(0, 0, '#000000', 14, false, true),
+      );
+    }
+    const label = this.add.container(L.width / 2, L.height * 0.42, parts).setDepth(150).setScale(0.6).setAlpha(0);
     this.tweens.add({ targets: label, scale: 1, alpha: 1, duration: 220, ease: 'Back.Out' });
-    this.tweens.add({ targets: label, alpha: 0, delay: 1000, duration: 450, onComplete: () => label.destroy() });
+    this.tweens.add({ targets: label, alpha: 0, delay: sub ? 1500 : 1000, duration: 450, onComplete: () => label.destroy() });
   }
 
   /** Small message just above the ship zone. */
@@ -779,11 +829,34 @@ export class GameScene extends Phaser.Scene {
   private finish(win: boolean, reason: 'breach' | 'destroyed' = 'breach'): void {
     this.state = win ? 'won' : 'lost';
     this.spores.clear();
-    if (win) {
-      const save = loadSave();
-      const next = this.level.sector + 1;
-      writeSave({ sector: Math.max(save.sector, next), bestSector: Math.max(save.bestSector, next) });
-    } else {
+
+    // Score the run and pay out, saving straight away.
+    const run: RunResult = {
+      win,
+      hits: HULL_MAX - this.hull,
+      maxProgress: this.maxProgress,
+      destroyed: 1 - this.worm.remainingFraction,
+    };
+    const goals = starGoals(run);
+    const stars = goals.filter(Boolean).length;
+    const save = loadSave();
+    const sector = this.level.sector;
+    const firstClear = win && (save.stars[sector] ?? 0) === 0;
+    const newStars = win ? recordClear(save, sector, stars) : 0;
+    const reward = sectorReward({
+      sector,
+      win,
+      stars,
+      newStars,
+      firstClear,
+      boss: this.level.serpent.boss,
+      destroyed: run.destroyed,
+      unlocked: unlockedWeapons(save),
+    });
+    applyReward(save, reward);
+    writeSave(save);
+
+    if (!win) {
       this.cameras.main.shake(450, 0.014);
       this.cameras.main.flash(300, 255, 40, 80);
       if (reason === 'destroyed') {
@@ -792,44 +865,100 @@ export class GameScene extends Phaser.Scene {
         this.engine.setVisible(false);
       }
     }
-    this.time.delayedCall(win ? 1100 : 700, () => this.showResult(win, reason));
+    this.time.delayedCall(win ? 1100 : 700, () => this.showResult(win, reason, run, goals, reward));
   }
 
-  private showResult(win: boolean, reason: 'breach' | 'destroyed'): void {
+  private showResult(win: boolean, reason: 'breach' | 'destroyed', run: RunResult, goals: boolean[], reward: Reward): void {
     const L = getLayout();
     const W = L.width;
     const H = L.height;
+    const D = 200;
     // Full-screen blocker so taps don't fall through to the game.
-    this.add.rectangle(0, 0, W, H, 0x02030a, 0.75).setOrigin(0).setDepth(200).setInteractive();
+    this.add.rectangle(0, 0, W, H, 0x02030a, 0.82).setOrigin(0).setDepth(D).setInteractive();
     const title = win ? 'SECTOR CLEARED' : reason === 'destroyed' ? 'SHIP DESTROYED' : 'HULL BREACHED';
-    const sub = win
-      ? 'The serpent is destroyed.'
-      : reason === 'destroyed'
-        ? 'Spores tore through your hull.'
-        : 'The serpent reached the defense line.';
+    let y = Math.max(L.safeTop + 140, H * 0.12);
     this.add
-      .text(W / 2, H * 0.36, title, { fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: win ? '#7ff3ff' : '#ff5577' })
+      .text(W / 2, y, title, { fontFamily: FONT, fontSize: '92px', fontStyle: 'bold', color: win ? '#7ff3ff' : '#ff5577' })
       .setOrigin(0.5)
-      .setDepth(201);
-    this.add
-      .text(W / 2, H * 0.36 + 100, sub, { fontFamily: FONT, fontSize: '38px', color: '#aab4e8' })
-      .setOrigin(0.5)
-      .setDepth(201);
+      .setDepth(D + 1)
+      .setShadow(0, 0, '#000000', 18, false, true);
+    y += 150;
 
+    if (win) {
+      // Stars pop in one at a time, then the goal checklist.
+      goals.forEach((met, i) => {
+        const star = this.add
+          .image(W / 2 + (i - 1) * 170, y + (i === 1 ? -20 : 0), 'star')
+          .setTint(met ? GOLD : GREY_STAR)
+          .setScale(0)
+          .setDepth(D + 2);
+        this.tweens.add({ targets: star, scale: i === 1 ? 1.5 : 1.25, delay: 250 + i * 280, duration: 320, ease: 'Back.Out' });
+        if (met) {
+          this.time.delayedCall(250 + i * 280 + 160, () => this.emitGold.explode(16, star.x, star.y));
+        }
+      });
+      y += 120;
+      STAR_GOALS.forEach((g, i) => {
+        this.add
+          .text(W / 2 - 330, y + i * 50, `${goals[i] ? '✓' : '✗'}  ${g.label}`, {
+            fontFamily: FONT,
+            fontSize: '32px',
+            color: goals[i] ? '#ffd75a' : '#6b7299',
+          })
+          .setOrigin(0, 0.5)
+          .setDepth(D + 1);
+      });
+      y += 3 * 50 + 30;
+    } else {
+      const sub = reason === 'destroyed' ? 'Spores tore through your hull.' : 'The serpent reached the defense line.';
+      this.add
+        .text(W / 2, y - 40, `${sub}
+Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
+          fontFamily: FONT,
+          fontSize: '36px',
+          color: '#aab4e8',
+          align: 'center',
+          lineSpacing: 12,
+        })
+        .setOrigin(0.5, 0)
+        .setDepth(D + 1);
+      y += 110;
+    }
+
+    this.add
+      .text(W / 2, y, 'REWARDS', { fontFamily: FONT, fontSize: '34px', fontStyle: 'bold', color: '#8a93c9' })
+      .setOrigin(0.5)
+      .setDepth(D + 1);
+    y += 40;
+    rewardGrid(this, W / 2, y, reward, D + 2, win ? 1200 : 300);
+    y += rewardGridHeight(reward);
+
+    // Buttons, kept clear of the home bar.
+    const rowY = Math.max(y + 290, Math.min(H - L.safeBottom - 110, y + 400));
+    const mainY = rowY - 160;
     const sector = this.level.sector;
     makeButton(
       this,
       W / 2,
-      H * 0.52,
+      mainY,
       win ? `SECTOR ${sector + 1}  ▶` : 'RETRY',
       () => this.scene.restart({ sector: win ? sector + 1 : sector }),
-      { depth: 202, color: win ? COLORS.cyan : COLORS.danger },
+      { depth: D + 3, color: win ? COLORS.cyan : COLORS.danger },
     );
-    makeButton(this, W / 2, H * 0.52 + 170, 'MENU', () => this.scene.start('menu'), {
-      depth: 202,
-      color: 0x8a93c9,
-      height: 100,
-      fontSize: 40,
+    const row: [string, () => void][] = [
+      ['HANGAR', () => this.scene.start('hangar')],
+      ['MENU', () => this.scene.start('menu')],
+    ];
+    if (win) row.unshift(['REPLAY', () => this.scene.restart({ sector })]);
+    const bw = row.length === 3 ? 300 : 400;
+    row.forEach(([label, fn], i) => {
+      makeButton(this, W / 2 + (i - (row.length - 1) / 2) * (bw + 24), rowY, label, fn, {
+        depth: D + 3,
+        color: 0x8a93c9,
+        width: bw,
+        height: 100,
+        fontSize: 36,
+      });
     });
   }
 }

@@ -17,9 +17,11 @@ export class Spores {
     private readonly interval: number,
     private readonly speed: number,
     private readonly bounds: { width: number; height: number },
+    /** Spores per shot, fired in a fan. */
+    private readonly volley = 1,
   ) {
     this.timer = interval * 1.5; // a moment of calm at the start
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       const sprite = scene.add.image(-100, -100, 'spore').setBlendMode(Phaser.BlendModes.ADD).setDepth(35).setVisible(false);
       this.pool.push({ sprite, active: false, vx: 0, vy: 0 });
     }
@@ -62,15 +64,16 @@ export class Spores {
   }
 
   private launch(from: { x: number; y: number }, ship: { x: number; y: number }): void {
-    const s = this.pool.find((p) => !p.active);
-    if (!s) return;
-    const dx = ship.x - from.x;
-    const dy = ship.y - from.y;
-    const len = Math.hypot(dx, dy) || 1;
-    s.active = true;
-    s.vx = (dx / len) * this.speed;
-    s.vy = (dy / len) * this.speed;
-    s.sprite.setPosition(from.x, from.y).setVisible(true);
+    const aim = Math.atan2(ship.y - from.y, ship.x - from.x);
+    for (let k = 0; k < this.volley; k++) {
+      const s = this.pool.find((p) => !p.active);
+      if (!s) return;
+      const a = aim + (k - (this.volley - 1) / 2) * 0.24;
+      s.active = true;
+      s.vx = Math.cos(a) * this.speed;
+      s.vy = Math.sin(a) * this.speed;
+      s.sprite.setPosition(from.x, from.y).setVisible(true);
+    }
   }
 
   private kill(s: Spore): void {

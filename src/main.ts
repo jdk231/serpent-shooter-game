@@ -2,8 +2,11 @@ import * as Phaser from 'phaser';
 import { COLORS } from './config';
 import { computeGameSize, computeLayout, readSafeAreaInsets, setLayout } from './layout';
 import { BootScene } from './scenes/BootScene';
+import { CratesScene } from './scenes/CratesScene';
 import { GameScene } from './scenes/GameScene';
+import { HangarScene } from './scenes/HangarScene';
 import { MenuScene } from './scenes/MenuScene';
+import { SectorsScene } from './scenes/SectorsScene';
 
 const { width, height } = computeGameSize();
 // Convert notch/home-bar insets from CSS pixels into game units.
@@ -27,7 +30,7 @@ new Phaser.Game({
   },
   input: { activePointers: 2 },
   render: { antialias: true, powerPreference: 'high-performance' },
-  scene: [BootScene, MenuScene, GameScene],
+  scene: [BootScene, MenuScene, SectorsScene, HangarScene, CratesScene, GameScene],
 });
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

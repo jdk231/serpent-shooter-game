@@ -1,4 +1,5 @@
 import { BLASTER_BASE_DAMAGE, BLASTER_BASE_INTERVAL, WEAPON_MAX_LEVEL } from './balance';
+import { WEAPON_KEYS, permDamage, permFireRate, type WeaponKey } from './economy';
 
 // ---------------------------------------------------------------------------
 // Rarity
@@ -44,10 +45,20 @@ export interface Build {
   taken: Record<string, number>;
   /** One-off push-back owed to the serpent; the game consumes and zeroes it. */
   pendingKnockback: number;
+  /** Permanent (hangar) weapon levels; 0 = locked, so it never shows up as a card. */
+  perm: Record<WeaponKey, number>;
 }
 
-export function newBuild(): Build {
+export type PermLevels = Record<WeaponKey, number>;
+
+/** Every weapon unlocked at permanent level 1. */
+export function basePerm(): PermLevels {
+  return Object.fromEntries(WEAPON_KEYS.map((k) => [k, 1])) as PermLevels;
+}
+
+export function newBuild(perm: PermLevels = basePerm()): Build {
   return {
+    perm: { ...perm },
     damageMult: 1,
     fireRateMult: 1,
     shots: 1,
@@ -126,7 +137,7 @@ function weaponCard(
     weapon: id,
     levelGain: (r) => at(levels, r),
     rarities: RARITY_ORDER.filter((r) => levels[r] !== undefined),
-    available: (b) => b.weapons[id] < WEAPON_MAX_LEVEL,
+    available: (b) => b.perm[id] > 0 && b.weapons[id] < WEAPON_MAX_LEVEL,
     describe: (b, r) => {
       const gain = Math.min(at(levels, r), WEAPON_MAX_LEVEL - b.weapons[id]);
       if (b.weapons[id] === 0) return gain > 1 ? `${unlockText} Starts at level ${gain}.` : unlockText;
@@ -288,10 +299,13 @@ export function applyOffer(b: Build, offer: Offer): void {
 // ---------------------------------------------------------------------------
 // Effective weapon stats
 
+/** Combined in-run and permanent damage multiplier for one weapon. */
+const dmg = (b: Build, key: WeaponKey) => b.damageMult * permDamage(b.perm[key]);
+
 export function blasterStats(b: Build) {
   return {
-    damage: BLASTER_BASE_DAMAGE * b.damageMult,
-    interval: BLASTER_BASE_INTERVAL / b.fireRateMult,
+    damage: BLASTER_BASE_DAMAGE * dmg(b, 'blaster'),
+    interval: BLASTER_BASE_INTERVAL / (b.fireRateMult * permFireRate(b.perm.blaster)),
     shots: b.shots,
     pierce: b.pierce,
     crit: b.critChance,
@@ -306,7 +320,7 @@ export function laserStats(b: Build) {
   return {
     interval: 1.5 - 0.12 * (L - 1),
     targets: 2 + L,
-    damage: 2 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.25) * b.damageMult,
+    damage: 2 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.25) * dmg(b, 'laser'),
     range: 420,
   };
 }
@@ -317,7 +331,7 @@ export function droneStats(b: Build) {
   return {
     count: Math.min(1 + L, 4),
     interval: 1.4,
-    damage: 2.5 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.2) * b.damageMult,
+    damage: 2.5 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.2) * dmg(b, 'drones'),
     splashRadius: 90,
     splashFraction: 0.5,
   };
@@ -329,7 +343,7 @@ export function arcStats(b: Build) {
   return {
     chance: 0.12 + 0.06 * (L - 1),
     jumps: 2 + L,
-    damage: 1.2 * BLASTER_BASE_DAMAGE * b.damageMult,
+    damage: 1.2 * BLASTER_BASE_DAMAGE * dmg(b, 'arc'),
   };
 }
 
@@ -340,7 +354,7 @@ export function singularityStats(b: Build) {
     interval: 9 - L,
     duration: 2.5 + 0.5 * L,
     radius: 120 + 20 * L,
-    dps: 6 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.3) * b.damageMult,
+    dps: 6 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.3) * dmg(b, 'singularity'),
     /** Serpent speed multiplier while a black hole is active. */
     drag: 0.4,
     push: 60,
@@ -354,6 +368,6 @@ export function lanceStats(b: Build) {
     interval: 8 - 0.8 * L,
     duration: 1.2 + 0.3 * L,
     width: 60 + 15 * L,
-    dps: 12 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.3) * b.damageMult,
+    dps: 12 * BLASTER_BASE_DAMAGE * lvlScale(L, 0.3) * dmg(b, 'lance'),
   };
 }

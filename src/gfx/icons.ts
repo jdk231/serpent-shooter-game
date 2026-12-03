@@ -233,4 +233,16 @@ export function makeIcons(scene: Phaser.Scene): void {
       ctx.lineTo(C + 10, 82);
     });
   });
+
+  // Blaster (only shown in the hangar): twin bolts leaving a gun barrel.
+  make(scene, 'icon-blaster', (ctx) => {
+    glowFill(ctx, '#7ff3ff', () => ctx.roundRect(C - 16, 70, 32, 46, 8));
+    glowStroke(ctx, '#bdf8ff', 6, () => ctx.roundRect(C - 30, 92, 60, 22, 8));
+    for (const dx of [-18, 18]) {
+      glowStroke(ctx, '#ffffff', 9, () => {
+        ctx.moveTo(C + dx, 56);
+        ctx.lineTo(C + dx, 16);
+      });
+    }
+  });
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { levelConfig } from './levels';
+import { basePressure, levelConfig, sectorPlan } from './levels';
+import { SERPENTS } from './serpents';
+import { buildShape } from './shapes';
 import { Path } from './path';
 import { buildSerpentine } from './serpentine';
-import { Worm, type WormOptions } from './worm';
+import { Worm, segmentKinds, type WormOptions } from './worm';
 
 describe('Path', () => {
   it('measures and samples a straight line', () => {
@@ -115,13 +117,55 @@ describe('Worm', () => {
 });
 
 describe('levelConfig', () => {
-  it('gets harder each sector', () => {
-    for (let s = 1; s < 20; s++) {
-      const a = levelConfig(s);
-      const b = levelConfig(s + 1);
-      expect(b.pressure).toBeGreaterThanOrEqual(a.pressure);
-      expect(b.segments).toBeGreaterThanOrEqual(a.segments);
-      expect(b.speed).toBeGreaterThanOrEqual(a.speed);
+  it('base pressure never drops from one sector to the next', () => {
+    for (let s = 1; s < 80; s++) expect(basePressure(s + 1)).toBeGreaterThanOrEqual(basePressure(s));
+    expect(basePressure(1)).toBeCloseTo(0.8);
+    expect(basePressure(500)).toBeCloseTo(3.2);
+  });
+
+  it('has a boss every 5th sector and nowhere else', () => {
+    for (let s = 1; s <= 60; s++) {
+      expect(levelConfig(s).serpent.boss).toBe(s % 5 === 0);
     }
   });
+
+  it('plans the same sector the same way every time, without repeating back-to-back', () => {
+    for (let s = 11; s <= 60; s++) {
+      expect(sectorPlan(s)).toEqual(sectorPlan(s));
+      const prev = sectorPlan(s - 1);
+      expect(sectorPlan(s).shape).not.toBe(prev.shape);
+    }
+  });
+
+  it('puts armour plates on armoured serpents only', () => {
+    const iron = segmentKinds(40, 7, SERPENTS.ironback.armorEvery);
+    expect(iron.filter((k) => k === 'armor').length).toBeGreaterThan(5);
+    expect(segmentKinds(40, 7, SERPENTS.void.armorEvery)).not.toContain('armor');
+    // Pods win when both would land on the same segment.
+    expect(segmentKinds(28, 7, 4)[27]).toBe('chest');
+  });
+});
+
+describe('path shapes', () => {
+  const o = { left: 70, right: 1010, top: 280, bottom: 1390, rows: 5, startSide: 'left' as const, endY: 1640 };
+  for (const shape of ['serpentine', 'wave', 'zigzag', 'spiral', 'loops'] as const) {
+    for (const startSide of ['left', 'right'] as const) {
+      it(`${shape} (${startSide}) is continuous, in bounds, and ends at the defense line`, () => {
+        const path = new Path(buildShape(shape, { ...o, startSide }));
+        expect(path.length).toBeGreaterThan(2500);
+        let prev = path.pointAt(0);
+        for (let d = 2; d <= path.length; d += 2) {
+          const p = path.pointAt(d);
+          expect(Math.hypot(p.x - prev.x, p.y - prev.y)).toBeLessThan(3);
+          expect(p.x).toBeGreaterThanOrEqual(o.left - 1);
+          expect(p.x).toBeLessThanOrEqual(o.right + 1);
+          expect(p.y).toBeGreaterThanOrEqual(o.top - 150);
+          prev = { ...p };
+        }
+        const end = path.pointAt(path.length);
+        expect(end.x).toBeCloseTo(540, 0);
+        expect(end.y).toBeCloseTo(1640, 0);
+      });
+    }
+  }
 });

@@ -1,6 +1,17 @@
 import { CHEST_HP_FACTOR } from './balance';
 
-export type SegmentKind = 'body' | 'chest';
+export type SegmentKind = 'body' | 'chest' | 'armor';
+
+/** Which kind each segment is: cargo pods every `chestEvery`, armour every `armorEvery`. */
+export function segmentKinds(count: number, chestEvery: number, armorEvery = 0): SegmentKind[] {
+  const kinds: SegmentKind[] = [];
+  for (let i = 0; i < count; i++) {
+    if (chestEvery > 0 && (i + 1) % chestEvery === 0) kinds.push('chest');
+    else if (armorEvery > 0 && (i + 1) % armorEvery === 0) kinds.push('armor');
+    else kinds.push('body');
+  }
+  return kinds;
+}
 
 export interface Segment {
   readonly id: number;
@@ -21,6 +32,10 @@ export interface WormOptions {
   spacing: number;
   /** Every Nth segment is a cargo pod (0 = none). */
   chestEvery: number;
+  /** Every Nth segment is an armour plate (0 = none); pods take priority. */
+  armorEvery?: number;
+  /** Armour plate HP as a multiple of `segmentHp`. */
+  armorFactor?: number;
   /** How far the head is pushed back per segment destroyed, px. */
   knockback: number;
   /** How fast knockback is applied, px/s. */
@@ -54,12 +69,13 @@ export class Worm {
   constructor(private readonly opts: WormOptions) {
     const rng = opts.rng ?? Math.random;
     const variance = opts.hpVariance ?? 0.3;
-    for (let i = 0; i < opts.count; i++) {
-      const chest = opts.chestEvery > 0 && (i + 1) % opts.chestEvery === 0;
-      const scale = chest ? CHEST_HP_FACTOR : 1 - variance + rng() * variance * 2;
+    const kinds = segmentKinds(opts.count, opts.chestEvery, opts.armorEvery);
+    kinds.forEach((kind, i) => {
+      const scale =
+        kind === 'chest' ? CHEST_HP_FACTOR : kind === 'armor' ? (opts.armorFactor ?? 3) : 1 - variance + rng() * variance * 2;
       const hp = Math.max(1, Math.round(opts.segmentHp * scale));
-      this.segments.push({ id: i, kind: chest ? 'chest' : 'body', hp, maxHp: hp, d: -(i + 1) * opts.spacing });
-    }
+      this.segments.push({ id: i, kind, hp, maxHp: hp, d: -(i + 1) * opts.spacing });
+    });
     this.totalSegments = opts.count;
     this.headHp = this.headMaxHp = Math.max(1, Math.round(opts.headHp));
   }

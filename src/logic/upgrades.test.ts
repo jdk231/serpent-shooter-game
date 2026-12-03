@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_DPS, HIT_RATE } from './balance';
 import { hpBudget, levelConfig } from './levels';
+import { seeded } from './rng';
+import { segmentKinds } from './worm';
 import {
   RARITY_INFO,
   UPGRADES,
   applyOffer,
+  basePerm,
   blasterStats,
   canTake,
   newBuild,
@@ -12,18 +15,6 @@ import {
   rollRarity,
   type Rarity,
 } from './upgrades';
-
-/** Deterministic RNG so the statistical tests are repeatable. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const def = (id: string) => UPGRADES.find((d) => d.id === id)!;
 
@@ -127,20 +118,32 @@ describe('weapon cards', () => {
 });
 
 describe('hpBudget', () => {
-  it('sizes the serpent so its total HP matches the pressure target', () => {
-    const level = levelConfig(1);
-    const pathLength = 4000;
-    const { segmentHp, headHp } = hpBudget(level, pathLength);
-    const chests = Math.floor(level.segments / level.chestEvery);
-    const total = (level.segments - chests) * segmentHp + chests * segmentHp * 1.5 + headHp;
-    const target = level.pressure * (pathLength / level.speed) * BASE_DPS * HIT_RATE;
-    expect(total / target).toBeCloseTo(1, 1);
+  for (const sector of [1, 4, 5]) {
+    it(`sizes sector ${sector}'s serpent so its total HP matches the pressure target`, () => {
+      const level = levelConfig(sector);
+      const { segmentHp, headHp } = hpBudget(level);
+      const kinds = segmentKinds(level.segments, level.chestEvery, level.serpent.armorEvery);
+      const factor = { body: 1, chest: 1.5, armor: level.serpent.armorFactor };
+      const total = kinds.reduce((sum, k) => sum + factor[k] * segmentHp, 0) + headHp;
+      const target = level.pressure * level.breachTime * BASE_DPS * HIT_RATE;
+      expect(total / target).toBeCloseTo(1, 1);
+    });
+  }
+});
+
+describe('permanent levels', () => {
+  it('boost weapon damage and blaster fire rate', () => {
+    const base = blasterStats(newBuild());
+    const strong = blasterStats(newBuild({ ...basePerm(), blaster: 5 }));
+    expect(strong.damage / base.damage).toBeCloseTo(1.48);
+    expect(strong.interval).toBeLessThan(base.interval);
   });
 
-  it('gets tougher each sector', () => {
-    for (let s = 1; s < 20; s++) {
-      expect(levelConfig(s + 1).pressure).toBeGreaterThanOrEqual(levelConfig(s).pressure);
-      expect(levelConfig(s + 1).sporeInterval).toBeLessThanOrEqual(levelConfig(s).sporeInterval);
+  it('never offers cards for weapons that are still locked in the hangar', () => {
+    const b = newBuild({ ...basePerm(), arc: 0, singularity: 0, lance: 0 });
+    const rng = seeded(9);
+    for (let i = 0; i < 500; i++) {
+      for (const o of rollHand(b, rng)) expect(['arc', 'singularity', 'lance']).not.toContain(o.def.id);
     }
   });
 });

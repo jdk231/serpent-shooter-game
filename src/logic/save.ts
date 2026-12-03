@@ -1,22 +1,74 @@
-export interface SaveData {
-  /** Next sector to play. */
-  sector: number;
-  bestSector: number;
+import { ARMORY, WEAPON_KEYS, armory, upgradeCost, type Reward, type WeaponKey } from './economy';
+
+export interface WeaponSave {
+  /** Permanent level; 0 = still locked. */
+  level: number;
+  cards: number;
 }
 
-const KEY = 'star-serpent/save/v1';
-const DEFAULT: SaveData = { sector: 1, bestSector: 1 };
+export interface SaveData {
+  version: 2;
+  /** Highest sector you can play (one past your best clear). */
+  unlockedSector: number;
+  /** Best star count per sector, keyed by sector number. */
+  stars: Record<string, number>;
+  coins: number;
+  diamonds: number;
+  weapons: Record<WeaponKey, WeaponSave>;
+}
+
+const KEY = 'star-serpent/save/v2';
+const LEGACY_KEY = 'star-serpent/save/v1';
+
+/** New players start with enough diamonds for one Cargo Crate. */
+export const STARTING_DIAMONDS = 25;
+
+export function defaultSave(): SaveData {
+  const weapons = {} as Record<WeaponKey, WeaponSave>;
+  for (const a of ARMORY) weapons[a.key] = { level: a.unlock ? 0 : 1, cards: 0 };
+  return { version: 2, unlockedSector: 1, stars: {}, coins: 0, diamonds: STARTING_DIAMONDS, weapons };
+}
+
+const num = (v: unknown, min: number, fallback: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.floor(v)) : fallback;
+
+/** Turn anything (old saves, junk, partial data) into a valid save. */
+export function parseSave(raw: unknown): SaveData {
+  const s = defaultSave();
+  if (!raw || typeof raw !== 'object') return s;
+  const o = raw as Record<string, unknown>;
+  if (o.version === 2) {
+    s.unlockedSector = num(o.unlockedSector, 1, 1);
+    s.coins = num(o.coins, 0, 0);
+    s.diamonds = num(o.diamonds, 0, STARTING_DIAMONDS);
+    if (o.stars && typeof o.stars === 'object') {
+      for (const [k, v] of Object.entries(o.stars as Record<string, unknown>)) {
+        const n = num(v, 0, 0);
+        if (n > 0) s.stars[k] = Math.min(3, n);
+      }
+    }
+    if (o.weapons && typeof o.weapons === 'object') {
+      const w = o.weapons as Record<string, unknown>;
+      for (const key of WEAPON_KEYS) {
+        const e = w[key] as Record<string, unknown> | undefined;
+        if (!e || typeof e !== 'object') continue;
+        s.weapons[key] = { level: Math.min(10, num(e.level, 0, s.weapons[key].level)), cards: num(e.cards, 0, 0) };
+      }
+    }
+  } else {
+    // v1 only tracked the sector you were on.
+    s.unlockedSector = Math.max(num(o.sector, 1, 1), num(o.bestSector, 1, 1));
+  }
+  refreshUnlocks(s);
+  return s;
+}
 
 export function loadSave(): SaveData {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULT };
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    const sector = Number.isFinite(parsed.sector) ? Math.max(1, Math.floor(parsed.sector!)) : 1;
-    const best = Number.isFinite(parsed.bestSector) ? Math.max(sector, Math.floor(parsed.bestSector!)) : sector;
-    return { sector, bestSector: best };
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY);
+    return parseSave(raw ? JSON.parse(raw) : null);
   } catch {
-    return { ...DEFAULT };
+    return defaultSave();
   }
 }
 
@@ -26,4 +78,78 @@ export function writeSave(data: SaveData): void {
   } catch {
     // Private mode / storage blocked: progress just won't persist.
   }
+}
+
+// ---------------------------------------------------------------------------
+// Progression rules
+
+export function isUnlocked(s: SaveData, key: WeaponKey): boolean {
+  return s.weapons[key].level > 0;
+}
+
+/** Permanent level of every weapon (0 = locked), for building a run. */
+export function permLevels(s: SaveData): Record<WeaponKey, number> {
+  return Object.fromEntries(WEAPON_KEYS.map((k) => [k, s.weapons[k].level])) as Record<WeaponKey, number>;
+}
+
+export function unlockedWeapons(s: SaveData): WeaponKey[] {
+  return WEAPON_KEYS.filter((k) => isUnlocked(s, k));
+}
+
+/** Unlock any weapon whose requirement is now met. Returns the newly unlocked ones. */
+export function refreshUnlocks(s: SaveData): WeaponKey[] {
+  const fresh: WeaponKey[] = [];
+  for (const a of ARMORY) {
+    if (s.weapons[a.key].level > 0 || !a.unlock) continue;
+    if (s.weapons[a.unlock.weapon].level >= a.unlock.level) {
+      s.weapons[a.key].level = 1;
+      fresh.push(a.key);
+    }
+  }
+  return fresh;
+}
+
+export function canUpgrade(s: SaveData, key: WeaponKey): boolean {
+  const w = s.weapons[key];
+  const cost = upgradeCost(w.level);
+  return !!cost && w.cards >= cost.cards && s.coins >= cost.coins;
+}
+
+/** Spend cards + coins to raise a weapon one level. Returns newly unlocked weapons, or null if not allowed. */
+export function upgradeWeapon(s: SaveData, key: WeaponKey): WeaponKey[] | null {
+  if (!canUpgrade(s, key)) return null;
+  const w = s.weapons[key];
+  const cost = upgradeCost(w.level)!;
+  w.cards -= cost.cards;
+  s.coins -= cost.coins;
+  w.level++;
+  return refreshUnlocks(s);
+}
+
+export function anyUpgradeReady(s: SaveData): boolean {
+  return WEAPON_KEYS.some((k) => canUpgrade(s, k));
+}
+
+export function applyReward(s: SaveData, r: Reward): void {
+  s.coins += r.coins;
+  s.diamonds += r.diamonds;
+  for (const [k, n] of Object.entries(r.cards) as [WeaponKey, number][]) s.weapons[k].cards += n;
+}
+
+/** Record a finished sector. Returns how many stars were new. */
+export function recordClear(s: SaveData, sector: number, stars: number): number {
+  const prev = s.stars[sector] ?? 0;
+  if (stars > prev) s.stars[sector] = stars;
+  s.unlockedSector = Math.max(s.unlockedSector, sector + 1);
+  return Math.max(0, stars - prev);
+}
+
+export function totalStars(s: SaveData): number {
+  return Object.values(s.stars).reduce((a, b) => a + b, 0);
+}
+
+/** Text for a locked weapon's requirement, e.g. "Blaster LV 3". */
+export function unlockText(key: WeaponKey): string {
+  const u = armory(key).unlock;
+  return u ? `${armory(u.weapon).name} LV ${u.level}` : '';
 }

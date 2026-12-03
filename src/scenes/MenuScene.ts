@@ -2,8 +2,11 @@ import * as Phaser from 'phaser';
 import { FONT } from '../config';
 import { makeBackdrop, type Backdrop } from '../gfx/backdrop';
 import { getLayout } from '../layout';
-import { loadSave, writeSave } from '../logic/save';
+import { levelConfig } from '../logic/levels';
+import { anyUpgradeReady, loadSave } from '../logic/save';
+import { SHAPE_NAMES } from '../logic/shapes';
 import { makeButton } from '../ui/button';
+import { currencyBar, starRow } from '../ui/widgets';
 
 export class MenuScene extends Phaser.Scene {
   private backdrop!: Backdrop;
@@ -22,6 +25,7 @@ export class MenuScene extends Phaser.Scene {
     this.backdrop = makeBackdrop(this, W, H);
     this.orbs = [];
     this.t = 0;
+    currencyBar(this, save);
 
     // A little serpent swimming across the title screen.
     for (let i = 0; i < 14; i++) {
@@ -40,8 +44,9 @@ export class MenuScene extends Phaser.Scene {
       );
     }
 
+    const titleY = Math.max(H * 0.19, L.hudY + 250);
     const title = this.add
-      .text(W / 2, H * 0.2, 'STAR\nSERPENT', {
+      .text(W / 2, titleY, 'STAR\nSERPENT', {
         fontFamily: FONT,
         fontSize: '150px',
         fontStyle: 'bold',
@@ -52,45 +57,55 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
     title.setShadow(0, 0, '#4fd8ff', 30, false, true);
 
+    // --- Next sector card ---------------------------------------------
+    const sector = save.unlockedSector;
+    const level = levelConfig(sector);
+    const cardY = H * 0.53;
     this.add
-      .text(W / 2, H * 0.2 + 190, 'working title', { fontFamily: FONT, fontSize: '30px', color: '#8a93c9' })
+      .text(W / 2, cardY - 70, `SECTOR ${sector}`, { fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#ffc93c' })
       .setOrigin(0.5);
-
+    const boss = level.serpent.boss;
     this.add
-      .text(W / 2, H * 0.58, `SECTOR ${save.sector}`, {
+      .text(W / 2, cardY + 4, `${boss ? 'BOSS · ' : ''}${level.serpent.name} · ${SHAPE_NAMES[level.shape]}`, {
         fontFamily: FONT,
-        fontSize: '56px',
+        fontSize: '34px',
         fontStyle: 'bold',
-        color: '#ffc93c',
+        color: boss ? '#ff7a8f' : '#c9a3ff',
       })
       .setOrigin(0.5);
+    const best = save.stars[sector] ?? 0;
+    if (best > 0) starRow(this, W / 2, cardY + 62, best, 0.4);
 
-    makeButton(this, W / 2, H * 0.58 + 140, 'LAUNCH', () => this.scene.start('game', { sector: save.sector }));
+    makeButton(this, W / 2, cardY + 190, 'LAUNCH', () => this.scene.start('game', { sector }));
+
+    // --- Navigation ----------------------------------------------------
+    const navY = cardY + 360;
+    const navW = 310;
+    const nav: [string, string, number][] = [
+      ['SECTORS', 'sectors', 0x8f7bff],
+      ['HANGAR', 'hangar', 0x4fd8ff],
+      ['CRATES', 'crates', 0xffc93c],
+    ];
+    nav.forEach(([label, key, color], i) => {
+      const x = W / 2 + (i - 1) * (navW + 24);
+      makeButton(this, x, navY, label, () => this.scene.start(key), { width: navW, height: 110, fontSize: 38, color });
+    });
+    if (anyUpgradeReady(save)) {
+      // "Upgrade ready" badge on the hangar button.
+      const bx = W / 2 + navW / 2 - 14;
+      const badge = this.add.circle(bx, navY - 50, 20, 0xff3355).setStrokeStyle(4, 0xffffff);
+      this.add.text(bx, navY - 51, '!', { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+      this.tweens.add({ targets: badge, scale: 1.2, duration: 500, yoyo: true, repeat: -1 });
+    }
 
     this.add
       .text(
         W / 2,
-        H * 0.58 + 330,
-        'Drag anywhere to fly — you fire automatically.\n' +
-          'Destroy the serpent before it crosses the red line.\n' +
-          'Catch falling cargo to pick upgrades. Dodge the spores!',
-        { fontFamily: FONT, fontSize: '34px', color: '#aab4e8', align: 'center', lineSpacing: 14 },
+        Math.min(navY + 110, H - L.safeBottom - 200),
+        'Drag anywhere to fly. You fire automatically.\nCatch falling cargo for upgrades. Dodge the spores!',
+        { fontFamily: FONT, fontSize: '30px', color: '#8a93c9', align: 'center', lineSpacing: 12 },
       )
       .setOrigin(0.5, 0);
-
-    if (save.sector > 1) {
-      makeButton(
-        this,
-        W / 2,
-        H - L.safeBottom - 110,
-        'Restart from Sector 1',
-        () => {
-          writeSave({ sector: 1, bestSector: save.bestSector });
-          this.scene.restart();
-        },
-        { width: 520, height: 90, fontSize: 32, color: 0x8a93c9 },
-      );
-    }
   }
 
   update(_time: number, deltaMs: number): void {
@@ -99,16 +114,16 @@ export class MenuScene extends Phaser.Scene {
     this.t += dt;
     const W = getLayout().width;
     const H = getLayout().height;
-    const baseY = H * 0.43;
+    const baseY = H * 0.36;
     for (let i = 0; i < this.orbs.length; i++) {
       const u = this.t * 0.18 - i * 0.045;
       const x = ((u % 1.4) + 1.4) % 1.4; // 0..1.4 wraps, so it swims off-screen and back
       const px = (x - 0.2) * W;
-      const py = baseY + Math.sin(u * 9) * 70;
+      const py = baseY + Math.sin(u * 9) * 60;
       this.orbs[i].setPosition(px, py);
       if (i === 0) {
         const dx = W * 0.18;
-        const dy = Math.cos(u * 9) * 70 * 9 * 0.18;
+        const dy = Math.cos(u * 9) * 60 * 9 * 0.18;
         this.orbs[i].setRotation(Math.atan2(dy, dx));
       }
     }

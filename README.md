@@ -43,11 +43,15 @@ publishes to `https://<user>.github.io/<repo>/`.
 ## Code map
 
 - `src/logic/` — pure game rules, no rendering (unit tested)
-  - `path.ts` arc-length path · `serpentine.ts` level path shape
-  - `worm.ts` serpent state: movement, gaps, knockback, head shield
-  - `levels.ts` difficulty curve · `balance.ts` core numbers · `save.ts` local save
-  - `upgrades.ts` upgrade cards, rarities, weapon stats
-- `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Game`
+  - `path.ts` arc-length path · `shapes.ts` + `serpentine.ts` the five route shapes
+  - `worm.ts` serpent state: movement, gaps, knockback, armour, head shield
+  - `serpents.ts` serpent types (incl. the Leviathan boss)
+  - `levels.ts` sector plan + difficulty curve · `balance.ts` core numbers
+  - `upgrades.ts` in-run upgrade cards, rarities, weapon stats
+  - `stars.ts` star goals · `economy.ts` weapon unlocks, upgrade costs, rewards, crates
+  - `save.ts` local save (v2, migrates v1) and progression rules
+- `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Sectors`,
+  `Hangar` (permanent upgrades), `Crates` (loot crates), `Game`
 - `src/game/` — special weapons, spores, beam effects
 - `src/ui/` — buttons and the upgrade picker
 - `src/gfx/` — procedural art (no image files) and the starfield
@@ -58,6 +62,7 @@ publishes to `https://<user>.github.io/<repo>/`.
 
 1. ~~Core loop: drag-to-fly ship, growing serpent, segments with HP, lose line~~
 2. ~~Cargo pods → pick 1 of 3 upgrades (one reroll per sector, rarity tiers), serpent spores, retuned difficulty~~
-3. Sector design: path shapes, serpent types, star ratings, coin rewards
-4. Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot boxes
-5. Polish: sound, more effects, settings
+3. ~~Sector design: path shapes, serpent types, bosses, star ratings, coin rewards~~
+4. ~~Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot crates~~
+5. Polish: sound, pause, settings, more effects
+6. Balance pass from playtesting

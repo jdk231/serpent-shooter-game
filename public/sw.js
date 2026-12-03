@@ -1,7 +1,7 @@
 // Offline support: the page itself is network-first (so updates arrive as soon
 // as you're online), everything else is cache-first (Vite gives built files
 // unique hashed names, so a cached copy is never stale).
-const CACHE = 'star-serpent-v1';
+const CACHE = 'star-serpent-v2';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
