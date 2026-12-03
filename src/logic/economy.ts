@@ -107,6 +107,8 @@ export interface SectorRewardInput {
   /** Fraction of the serpent destroyed, for consolation rewards on a loss. */
   destroyed: number;
   unlocked: readonly WeaponKey[];
+  /** Difficulty coin multiplier (1 = medium). */
+  coinMult?: number;
 }
 
 /** Random end-of-sector payout: coins, diamonds and weapon cards. */
@@ -116,12 +118,12 @@ export function sectorReward(i: SectorRewardInput, rng: Rng = Math.random): Rewa
   const spread = () => 0.85 + rng() * 0.3;
 
   if (!i.win) {
-    r.coins = Math.round(base * 0.35 * i.destroyed * spread());
+    r.coins = Math.round(base * 0.35 * i.destroyed * (i.coinMult ?? 1) * spread());
     if (i.destroyed >= 0.5) addCards(r.cards, dropWeapon(rng, i.unlocked), randInt(rng, 1, 2));
     return r;
   }
 
-  r.coins = Math.round(base * (1 + 0.3 * (i.stars - 1)) * (i.firstClear ? 1.5 : 1) * (i.boss ? 1.5 : 1) * spread());
+  r.coins = Math.round(base * (1 + 0.3 * (i.stars - 1)) * (i.firstClear ? 1.5 : 1) * (i.boss ? 1.5 : 1) * (i.coinMult ?? 1) * spread());
   r.diamonds = i.newStars * 3 + (i.firstClear ? randInt(rng, 4, 8) + (i.boss ? 10 : 0) : rng() < 0.35 ? randInt(rng, 1, 3) : 0);
 
   const drops = 2 + i.stars + (i.boss ? 2 : 0);

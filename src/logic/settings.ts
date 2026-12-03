@@ -1,4 +1,7 @@
+import { isDifficulty, type Difficulty } from './difficulty';
+
 export interface Settings {
+  difficulty: Difficulty;
   /** Ship movement per finger movement (1 = 1:1). */
   dragSensitivity: number;
   /** Camera shake and flashes on hits and explosions. */
@@ -16,7 +19,7 @@ export const SENSITIVITY_STEP = 0.25;
 const KEY = 'star-serpent/settings/v1';
 
 export function defaultSettings(): Settings {
-  return { dragSensitivity: 1, screenShake: true, hpNumbers: true, tutorialDone: false };
+  return { difficulty: 'medium', dragSensitivity: 1, screenShake: true, hpNumbers: true, tutorialDone: false };
 }
 
 export function clampSensitivity(v: number): number {
@@ -31,6 +34,7 @@ export function parseSettings(raw: unknown): Settings {
   if (typeof o.dragSensitivity === 'number' && Number.isFinite(o.dragSensitivity)) {
     s.dragSensitivity = clampSensitivity(o.dragSensitivity);
   }
+  if (isDifficulty(o.difficulty)) s.difficulty = o.difficulty;
   if (typeof o.screenShake === 'boolean') s.screenShake = o.screenShake;
   if (typeof o.hpNumbers === 'boolean') s.hpNumbers = o.hpNumbers;
   if (typeof o.tutorialDone === 'boolean') s.tutorialDone = o.tutorialDone;

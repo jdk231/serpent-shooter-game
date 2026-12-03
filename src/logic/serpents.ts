@@ -1,4 +1,4 @@
-export type SerpentKind = 'void' | 'viper' | 'ironback' | 'sporemaw' | 'leviathan';
+export type SerpentKind = 'void' | 'viper' | 'ironback' | 'sporemaw' | 'leviathan' | 'eclipse';
 
 export interface SerpentType {
   id: SerpentKind;
@@ -125,4 +125,28 @@ export const SERPENTS: Record<SerpentKind, SerpentType> = {
     saturation: 0.7,
     headTint: 0xff9aa8,
   },
+  eclipse: {
+    id: 'eclipse',
+    name: 'Eclipse Wyrm',
+    blurb: 'FINAL BOSS: the serpent that swallows suns. Plated, enormous, and it fires spores in wide fans.',
+    boss: true,
+    speedMult: 0.9,
+    sporeRateMult: 0.8,
+    sporeSpeedMult: 1.05,
+    sporeVolley: 5,
+    segmentMult: 1.4,
+    armorEvery: 4,
+    armorFactor: 3,
+    headFactor: 40,
+    headScale: 1.6,
+    pressureBonus: 0.25,
+    hues: [0.08, 0.16],
+    saturation: 0.85,
+    headTint: 0xffd070,
+  },
 };
+
+/** Banner/pause text: the blurb without its "BOSS:" tag. */
+export function blurbText(s: SerpentType): string {
+  return s.blurb.replace(/^(FINAL )?BOSS: /, '');
+}

@@ -1,11 +1,12 @@
 import { BASE_DPS, CHEST_HP_FACTOR, CHESTS_PER_SECTOR, HIT_RATE } from './balance';
-import { pick, seeded } from './rng';
+import { DIFFICULTIES, type Difficulty } from './difficulty';
 import { SERPENTS, type SerpentKind, type SerpentType } from './serpents';
 import type { PathShape } from './shapes';
 import { segmentKinds } from './worm';
 
 export interface LevelConfig {
   sector: number;
+  difficulty: Difficulty;
   shape: PathShape;
   serpent: SerpentType;
   rows: number;
@@ -29,81 +30,105 @@ export interface LevelConfig {
   sporeSpeed: number;
 }
 
-/** Every 5th sector is a boss. */
+/** The campaign is 30 hand-built sectors. */
+export const SECTOR_COUNT = 30;
+/** Every 5th sector is a boss; the last one is the final boss. */
 export const BOSS_EVERY = 5;
 
-/** The first ten sectors are hand-picked to introduce one new thing at a time. */
-const AUTHORED: readonly [PathShape, SerpentKind][] = [
-  ['serpentine', 'void'],
-  ['wave', 'void'],
-  ['serpentine', 'viper'],
-  ['zigzag', 'ironback'],
-  ['spiral', 'leviathan'],
-  ['loops', 'sporemaw'],
-  ['wave', 'ironback'],
-  ['zigzag', 'viper'],
-  ['spiral', 'sporemaw'],
-  ['serpentine', 'leviathan'],
-];
-
-const SHAPES: readonly PathShape[] = ['serpentine', 'wave', 'zigzag', 'spiral', 'loops'];
-const NORMAL_KINDS: readonly SerpentKind[] = ['void', 'viper', 'ironback', 'sporemaw'];
-
-/** Path shape and serpent type for a sector. Always the same for the same sector. */
-export function sectorPlan(sector: number): { shape: PathShape; kind: SerpentKind } {
-  const s = Math.max(1, Math.floor(sector));
-  if (s <= AUTHORED.length) {
-    const [shape, kind] = AUTHORED[s - 1];
-    return { shape, kind };
-  }
-  let plan = planCache.get(s);
-  if (!plan) {
-    plan = randomPlan(s);
-    planCache.set(s, plan);
-  }
-  return plan;
+interface SectorDef {
+  shape: PathShape;
+  kind: SerpentKind;
+  /**
+   * Nudge on top of the pressure curve, so the campaign has a rhythm: a
+   * breather after each boss, a spike just before the next.
+   */
+  bump: number;
 }
 
-const planCache = new Map<number, { shape: PathShape; kind: SerpentKind }>();
+const S = (shape: PathShape, kind: SerpentKind, bump = 0): SectorDef => ({ shape, kind, bump });
 
-/** Random but seeded by the sector number; never repeats the previous sector's shape or serpent. */
-function randomPlan(s: number): { shape: PathShape; kind: SerpentKind } {
-  const rng = seeded(s * 7919 + 17);
-  const prev = s - 1 > AUTHORED.length ? sectorPlan(s - 1) : { shape: AUTHORED[AUTHORED.length - 1][0], kind: null };
-  const shape = pick(rng, SHAPES.filter((x) => x !== prev.shape));
-  const kind = s % BOSS_EVERY === 0 ? 'leviathan' : pick(rng, NORMAL_KINDS.filter((k) => k !== prev.kind));
+/** Sector 1 is SECTORS[0]. Never the same route twice in a row. */
+const SECTORS: readonly SectorDef[] = [
+  // 1–5: one new thing at a time.
+  S('serpentine', 'void'),
+  S('wave', 'void'),
+  S('serpentine', 'viper'),
+  S('zigzag', 'ironback'),
+  S('spiral', 'leviathan'),
+  // 6–10: every serpent type, every route.
+  S('loops', 'sporemaw', -0.1),
+  S('wave', 'ironback'),
+  S('zigzag', 'viper'),
+  S('spiral', 'sporemaw', 0.05),
+  S('serpentine', 'leviathan'),
+  // 11–15: longer serpents, more rows.
+  S('loops', 'void', -0.1),
+  S('zigzag', 'sporemaw'),
+  S('wave', 'viper'),
+  S('loops', 'ironback', 0.05),
+  S('zigzag', 'leviathan'),
+  // 16–20: hangar upgrades start to matter.
+  S('wave', 'void', -0.1),
+  S('spiral', 'viper'),
+  S('serpentine', 'ironback'),
+  S('loops', 'sporemaw', 0.05),
+  S('spiral', 'leviathan'),
+  // 21–25
+  S('serpentine', 'viper', -0.1),
+  S('loops', 'ironback'),
+  S('zigzag', 'sporemaw'),
+  S('wave', 'viper', 0.05),
+  S('loops', 'leviathan'),
+  // 26–30: the gauntlet.
+  S('zigzag', 'ironback', -0.05),
+  S('serpentine', 'sporemaw'),
+  S('zigzag', 'viper', 0.05),
+  S('wave', 'ironback', 0.08),
+  S('spiral', 'eclipse'),
+];
+
+export function clampSector(sector: number): number {
+  return Math.min(SECTOR_COUNT, Math.max(1, Math.floor(sector)));
+}
+
+/** Path shape and serpent type for a sector. */
+export function sectorPlan(sector: number): { shape: PathShape; kind: SerpentKind } {
+  const { shape, kind } = SECTORS[clampSector(sector) - 1];
   return { shape, kind };
 }
 
 /**
- * Pressure rises quickly through the first dozen sectors (in-run upgrades are
+ * Pressure climbs fast through the first dozen sectors (in-run upgrades are
  * enough), then keeps climbing slowly, which is where permanent weapon
  * upgrades from the hangar come in.
  */
 export function basePressure(sector: number): number {
-  const n = Math.max(1, Math.floor(sector)) - 1;
-  const early = Math.min(0.8 + 0.07 * n, 1.6);
-  const late = 0.045 * Math.max(0, n - 11);
-  return Math.min(early + late, 3.2);
+  const n = clampSector(sector) - 1;
+  const early = Math.min(1 + 0.075 * n, 1.9);
+  const late = 0.045 * Math.max(0, n - 12);
+  return early + late;
 }
 
-export function levelConfig(sector: number): LevelConfig {
-  const n = Math.max(1, Math.floor(sector)) - 1;
-  const { shape, kind } = sectorPlan(n + 1);
-  const serpent = SERPENTS[kind];
-  const segments = Math.round(Math.min(40 + n * 5, 120) * serpent.segmentMult);
+export function levelConfig(sector: number, difficulty: Difficulty = 'medium'): LevelConfig {
+  const n = clampSector(sector) - 1;
+  const def = SECTORS[n];
+  const serpent = SERPENTS[def.kind];
+  const d = DIFFICULTIES[difficulty];
+  const segments = Math.round(Math.min(40 + n * 4, 120) * serpent.segmentMult);
+  const sporeBase = Math.max(0.75, 2.2 - 0.09 * n);
   return {
     sector: n + 1,
-    shape,
+    difficulty,
+    shape: def.shape,
     serpent,
-    rows: Math.min(4 + Math.floor(n / 3), 6),
+    rows: Math.min(4 + Math.floor(n / 4), 6),
     segments,
-    breachTime: Math.max(48, 56 - 0.5 * n) / serpent.speedMult,
+    breachTime: (Math.max(44, 54 - 0.4 * n) / serpent.speedMult) * d.breachMult,
     chestEvery: Math.max(5, Math.round(segments / CHESTS_PER_SECTOR)),
     startSide: n % 2 === 0 ? 'left' : 'right',
-    pressure: basePressure(n + 1) + serpent.pressureBonus,
-    sporeInterval: Math.max(0.7, Math.max(0.9, 2.6 - 0.12 * n) / serpent.sporeRateMult),
-    sporeSpeed: Math.min(520 + 14 * n, 780) * serpent.sporeSpeedMult,
+    pressure: (basePressure(n + 1) + def.bump + serpent.pressureBonus) * d.pressureMult,
+    sporeInterval: Math.max(0.6, sporeBase / serpent.sporeRateMult) * d.sporeIntervalMult,
+    sporeSpeed: Math.min(540 + 15 * n, 820) * serpent.sporeSpeedMult * d.sporeSpeedMult,
   };
 }
 

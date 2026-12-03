@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { basePressure, levelConfig, sectorPlan } from './levels';
+import { DIFFICULTY_ORDER } from './difficulty';
+import { SECTOR_COUNT, basePressure, hpBudget, levelConfig, sectorPlan } from './levels';
 import { SERPENTS } from './serpents';
 import { buildShape } from './shapes';
 import { Path } from './path';
@@ -118,23 +119,50 @@ describe('Worm', () => {
 
 describe('levelConfig', () => {
   it('base pressure never drops from one sector to the next', () => {
-    for (let s = 1; s < 80; s++) expect(basePressure(s + 1)).toBeGreaterThanOrEqual(basePressure(s));
-    expect(basePressure(1)).toBeCloseTo(0.8);
-    expect(basePressure(500)).toBeCloseTo(3.2);
+    for (let s = 1; s < SECTOR_COUNT; s++) expect(basePressure(s + 1)).toBeGreaterThan(basePressure(s));
+    expect(basePressure(1)).toBeCloseTo(1);
   });
 
-  it('has a boss every 5th sector and nowhere else', () => {
-    for (let s = 1; s <= 60; s++) {
+  it('is a 30-sector campaign with a boss every 5th sector and a final boss', () => {
+    expect(SECTOR_COUNT).toBe(30);
+    for (let s = 1; s <= SECTOR_COUNT; s++) {
       expect(levelConfig(s).serpent.boss).toBe(s % 5 === 0);
     }
+    expect(sectorPlan(30).kind).toBe('eclipse');
+    for (let s = 1; s < 30; s++) expect(sectorPlan(s).kind).not.toBe('eclipse');
+    // Out-of-range sectors clamp instead of breaking.
+    expect(levelConfig(99).sector).toBe(30);
+    expect(levelConfig(0).sector).toBe(1);
   });
 
-  it('plans the same sector the same way every time, without repeating back-to-back', () => {
-    for (let s = 11; s <= 60; s++) {
-      expect(sectorPlan(s)).toEqual(sectorPlan(s));
-      const prev = sectorPlan(s - 1);
-      expect(sectorPlan(s).shape).not.toBe(prev.shape);
+  it('never repeats a route back-to-back and uses every route', () => {
+    const shapes = new Set<string>();
+    for (let s = 2; s <= SECTOR_COUNT; s++) {
+      expect(sectorPlan(s).shape).not.toBe(sectorPlan(s - 1).shape);
+      shapes.add(sectorPlan(s).shape);
     }
+    expect(shapes.size).toBe(5);
+  });
+
+  it('each boss is tougher than the last', () => {
+    const bosses = [5, 10, 15, 20, 25, 30].map((s) => levelConfig(s).pressure);
+    for (let i = 1; i < bosses.length; i++) expect(bosses[i]).toBeGreaterThan(bosses[i - 1]);
+  });
+
+  it('makes hard harder than medium, and medium harder than easy, on every sector', () => {
+    for (let s = 1; s <= SECTOR_COUNT; s++) {
+      const [easy, medium, hard] = DIFFICULTY_ORDER.map((d) => levelConfig(s, d));
+      expect(easy.pressure).toBeLessThan(medium.pressure);
+      expect(medium.pressure).toBeLessThan(hard.pressure);
+      expect(easy.breachTime).toBeGreaterThan(hard.breachTime);
+      expect(easy.sporeInterval).toBeGreaterThan(medium.sporeInterval);
+      expect(medium.sporeInterval).toBeGreaterThan(hard.sporeInterval);
+      expect(hpBudget(hard).segmentHp).toBeGreaterThan(hpBudget(easy).segmentHp);
+    }
+  });
+
+  it('defaults to medium', () => {
+    expect(levelConfig(7)).toEqual(levelConfig(7, 'medium'));
   });
 
   it('puts armour plates on armoured serpents only', () => {

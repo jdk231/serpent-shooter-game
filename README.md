@@ -45,8 +45,8 @@ publishes to `https://<user>.github.io/<repo>/`.
 - `src/logic/` — pure game rules, no rendering (unit tested)
   - `path.ts` arc-length path · `shapes.ts` + `serpentine.ts` the five route shapes
   - `worm.ts` serpent state: movement, gaps, knockback, armour, head shield
-  - `serpents.ts` serpent types (incl. the Leviathan boss)
-  - `levels.ts` sector plan + difficulty curve · `balance.ts` core numbers
+  - `serpents.ts` serpent types (incl. the Leviathan boss and the Eclipse Wyrm final boss)
+  - `levels.ts` the 30-sector campaign + difficulty curve · `difficulty.ts` Easy/Medium/Hard · `balance.ts` core numbers
   - `upgrades.ts` in-run upgrade cards, rarities, weapon stats
   - `stars.ts` star goals · `economy.ts` weapon unlocks, upgrade costs, rewards, crates
   - `save.ts` local save (v2, migrates v1) and progression rules · `settings.ts` player settings
@@ -65,5 +65,6 @@ publishes to `https://<user>.github.io/<repo>/`.
 3. ~~Sector design: path shapes, serpent types, bosses, star ratings, coin rewards~~
 4. ~~Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot crates~~
 5. ~~Quality of life: pause menu, auto-pause, settings, first-run hint~~
-6. Polish: sound, more effects
-7. Balance pass from playtesting
+6. ~~30-sector campaign with a final boss; Easy/Medium/Hard difficulty~~
+7. Polish: sound, more effects
+8. Balance pass from playtesting

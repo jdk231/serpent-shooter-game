@@ -2,8 +2,10 @@ import * as Phaser from 'phaser';
 import { FONT } from '../config';
 import { makeBackdrop, type Backdrop } from '../gfx/backdrop';
 import { getLayout } from '../layout';
-import { levelConfig } from '../logic/levels';
+import { DIFFICULTIES } from '../logic/difficulty';
+import { levelConfig, SECTOR_COUNT } from '../logic/levels';
 import { loadSave, totalStars } from '../logic/save';
+import { getSettings } from '../logic/settings';
 import { SHAPE_NAMES } from '../logic/shapes';
 import { currencyBar, roundedPanel, screenHeader, starRow } from '../ui/widgets';
 
@@ -49,20 +51,21 @@ export class SectorsScene extends Phaser.Scene {
     screenHeader(this, 'SECTORS', () => this.scene.start('menu'));
     currencyBar(this, save);
     this.add
-      .text(W / 2, L.hudY + 180, `★ ${totalStars(save)} stars earned`, { fontFamily: FONT, fontSize: '30px', color: '#ffd75a' })
+      .text(W / 2, L.hudY + 180, `★ ${totalStars(save)} / ${SECTOR_COUNT * 3} stars  ·  ${DIFFICULTIES[getSettings().difficulty].label}`, { fontFamily: FONT, fontSize: '30px', color: '#ffd75a' })
       .setOrigin(0.5)
       .setDepth(60);
 
     this.listTop = headerBottom + 20;
     this.list = this.add.container(0, this.listTop);
     this.sectors = [];
-    for (let s = this.unlocked + PREVIEW; s >= 1; s--) this.sectors.push(s);
+    for (let s = Math.min(this.unlocked + PREVIEW, SECTOR_COUNT); s >= 1; s--) this.sectors.push(s);
     this.sectors.forEach((s, i) => this.addRow(s, i * (ROW_H + ROW_GAP), save.stars[s] ?? 0));
     const contentH = this.sectors.length * (ROW_H + ROW_GAP);
     const viewH = H - L.safeBottom - 20 - this.listTop;
     this.minScroll = Math.min(0, viewH - contentH);
     // Start with the newest playable sector near the top.
-    this.scroll = Math.max(this.minScroll, -(PREVIEW * (ROW_H + ROW_GAP)) + 40);
+    const above = this.sectors.indexOf(this.unlocked);
+    this.scroll = Math.max(this.minScroll, -(above * (ROW_H + ROW_GAP)) + 40);
     this.list.y = this.listTop + this.scroll;
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -136,7 +139,7 @@ export class SectorsScene extends Phaser.Scene {
     const name = locked ? 'Unknown signal' : level.serpent.name;
     parts.push(
       this.add
-        .text(x + 175, y + 50, (boss && !locked ? 'BOSS · ' : '') + name, {
+        .text(x + 175, y + 50, (boss && !locked ? (sector === SECTOR_COUNT ? 'FINAL · ' : 'BOSS · ') : '') + name, {
           fontFamily: FONT,
           fontSize: '40px',
           fontStyle: 'bold',

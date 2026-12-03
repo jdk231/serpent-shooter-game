@@ -7,10 +7,22 @@ import { NovaLance, RicochetLaser, Singularity, SwarmDrones, type Weapon } from 
 import { makeBackdrop, type Backdrop } from '../gfx/backdrop';
 import { getLayout } from '../layout';
 import { CRIT_MULT, HULL_MAX, REROLLS_PER_SECTOR } from '../logic/balance';
+import { DIFFICULTIES } from '../logic/difficulty';
 import { sectorReward, type Reward } from '../logic/economy';
-import { hpBudget, levelConfig, levelSpeed, type LevelConfig } from '../logic/levels';
+import { hpBudget, levelConfig, levelSpeed, SECTOR_COUNT, type LevelConfig } from '../logic/levels';
 import { Path, type Vec2 } from '../logic/path';
-import { anyUpgradeReady, applyReward, loadSave, permLevels, recordClear, unlockedWeapons, writeSave } from '../logic/save';
+import {
+  anyUpgradeReady,
+  applyReward,
+  loadSave,
+  nextSector,
+  permLevels,
+  recordClear,
+  totalStars,
+  unlockedWeapons,
+  writeSave,
+} from '../logic/save';
+import { blurbText } from '../logic/serpents';
 import { getSettings, updateSettings } from '../logic/settings';
 import { buildShape, SHAPE_NAMES } from '../logic/shapes';
 import { FAR_LINE, STAR_GOALS, starGoals, type RunResult } from '../logic/stars';
@@ -173,7 +185,7 @@ export class GameScene extends Phaser.Scene {
   /** Scene instances are reused between runs, so reset all per-run state here. */
   init(data: { sector?: number }): void {
     const save = loadSave();
-    this.level = levelConfig(data.sector ?? save.unlockedSector);
+    this.level = levelConfig(data.sector ?? nextSector(save), getSettings().difficulty);
     this.views = new Map();
     this.targets = [];
     this.bullets = [];
@@ -364,12 +376,17 @@ export class GameScene extends Phaser.Scene {
 
     const serpent = this.level.serpent;
     this.add
-      .text(40, L.hudY + 118, serpent.name, { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: serpent.boss ? '#ff7a8f' : '#8a93c9' })
+      .text(40, L.hudY + 118, `${serpent.name} · ${DIFFICULTIES[this.level.difficulty].label}`, {
+        fontFamily: FONT,
+        fontSize: '28px',
+        fontStyle: 'bold',
+        color: serpent.boss ? '#ff7a8f' : '#8a93c9',
+      })
       .setOrigin(0, 0.5)
       .setDepth(100);
     if (serpent.boss) {
-      this.banner('⚠ WARNING ⚠', '#ff5577');
-      this.time.delayedCall(1300, () => this.banner(serpent.name.toUpperCase(), '#ff7a8f', serpent.blurb.replace(/^BOSS: /, '')));
+      this.banner(this.level.sector === SECTOR_COUNT ? '⚠ FINAL SECTOR ⚠' : '⚠ WARNING ⚠', '#ff5577');
+      this.time.delayedCall(1300, () => this.banner(serpent.name.toUpperCase(), '#ff7a8f', blurbText(serpent)));
     } else {
       this.banner(`SECTOR ${this.level.sector}`, '#e9fbff', `${serpent.name} · ${SHAPE_NAMES[this.level.shape]}`);
     }
@@ -898,6 +915,7 @@ export class GameScene extends Phaser.Scene {
       boss: this.level.serpent.boss,
       destroyed: run.destroyed,
       unlocked: unlockedWeapons(save),
+      coinMult: DIFFICULTIES[this.level.difficulty].coinMult,
     });
     applyReward(save, reward);
     writeSave(save);
@@ -921,7 +939,8 @@ export class GameScene extends Phaser.Scene {
     const D = 200;
     // Full-screen blocker so taps don't fall through to the game.
     this.add.rectangle(0, 0, W, H, 0x02030a, 0.82).setOrigin(0).setDepth(D).setInteractive();
-    const title = win ? 'SECTOR CLEARED' : reason === 'destroyed' ? 'SHIP DESTROYED' : 'HULL BREACHED';
+    const final = win && this.level.sector === SECTOR_COUNT;
+    const title = final ? 'SERPENTS DEFEATED' : win ? 'SECTOR CLEARED' : reason === 'destroyed' ? 'SHIP DESTROYED' : 'HULL BREACHED';
     let y = Math.max(L.safeTop + 140, H * 0.12);
     this.add
       .text(W / 2, y, title, { fontFamily: FONT, fontSize: '92px', fontStyle: 'bold', color: win ? '#7ff3ff' : '#ff5577' })
@@ -955,6 +974,19 @@ export class GameScene extends Phaser.Scene {
           .setDepth(D + 1);
       });
       y += 3 * 50 + 30;
+      if (final) {
+        this.add
+          .text(W / 2, y, `All ${SECTOR_COUNT} sectors cleared!  ★ ${totalStars(loadSave())} / ${SECTOR_COUNT * 3}\nReplay sectors for 3 stars, or try a harder difficulty.`, {
+            fontFamily: FONT,
+            fontSize: '30px',
+            color: '#ffd75a',
+            align: 'center',
+            lineSpacing: 10,
+          })
+          .setOrigin(0.5, 0)
+          .setDepth(D + 1);
+        y += 110;
+      }
     } else {
       const sub = reason === 'destroyed' ? 'Spores tore through your hull.' : 'The serpent reached the defense line.';
       this.add
@@ -1001,13 +1033,13 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
       this,
       W / 2,
       mainY,
-      win ? `SECTOR ${sector + 1}  ▶` : 'RETRY',
-      () => this.scene.restart({ sector: win ? sector + 1 : sector }),
+      final ? 'MAIN MENU' : win ? `SECTOR ${sector + 1}  ▶` : 'RETRY',
+      () => (final ? this.scene.start('menu') : this.scene.restart({ sector: win ? sector + 1 : sector })),
       { depth: D + 3, color: win ? COLORS.cyan : COLORS.danger },
     );
     const row: [string, () => void][] = [
       ['HANGAR', () => this.scene.start('hangar')],
-      ['MENU', () => this.scene.start('menu')],
+      final ? ['SECTORS', () => this.scene.start('sectors')] : ['MENU', () => this.scene.start('menu')],
     ];
     if (win) row.unshift(['REPLAY', () => this.scene.restart({ sector })]);
     const bw = row.length === 3 ? 300 : 400;
@@ -1062,7 +1094,7 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
     const serpent = this.level.serpent;
     root.add(
       this.add
-        .text(W / 2, y, `Sector ${this.level.sector} · ${serpent.name} · ${SHAPE_NAMES[this.level.shape]}`, {
+        .text(W / 2, y, `Sector ${this.level.sector} · ${serpent.name} · ${SHAPE_NAMES[this.level.shape]} · ${DIFFICULTIES[this.level.difficulty].label}`, {
           fontFamily: FONT,
           fontSize: '32px',
           color: '#8a93c9',
@@ -1072,7 +1104,7 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
     y += 50;
     root.add(
       this.add
-        .text(W / 2, y, serpent.blurb.replace(/^BOSS: /, ''), {
+        .text(W / 2, y, blurbText(serpent), {
           fontFamily: FONT,
           fontSize: '28px',
           color: '#6b7299',

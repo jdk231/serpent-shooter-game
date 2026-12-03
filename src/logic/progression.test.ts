@@ -4,8 +4,10 @@ import { seeded } from './rng';
 import {
   STARTING_DIAMONDS,
   applyReward,
+  campaignComplete,
   canUpgrade,
   defaultSave,
+  nextSector,
   parseSave,
   recordClear,
   unlockedWeapons,
@@ -73,6 +75,28 @@ describe('save', () => {
   });
 });
 
+describe('campaign', () => {
+  it('caps progress at sector 30 and drops junk star keys', () => {
+    const s = parseSave({ ...defaultSave(), unlockedSector: 55, stars: { 3: 2, 31: 3, abc: 1 } });
+    expect(s.unlockedSector).toBe(30);
+    expect(s.stars).toEqual({ 3: 2 });
+    recordClear(s, 30, 1);
+    expect(s.unlockedSector).toBe(30);
+  });
+
+  it('launches the newest sector, then the first one missing a star once beaten', () => {
+    const s = defaultSave();
+    recordClear(s, 1, 3);
+    expect(nextSector(s)).toBe(2);
+    for (let k = 2; k <= 30; k++) recordClear(s, k, 3);
+    expect(campaignComplete(s)).toBe(true);
+    s.stars[12] = 2;
+    expect(nextSector(s)).toBe(12);
+    s.stars[12] = 3;
+    expect(nextSector(s)).toBe(30);
+  });
+});
+
 describe('stars', () => {
   const win = { win: true, hits: 0, maxProgress: 0.4, destroyed: 1 };
   it('awards one star per goal met', () => {
@@ -109,6 +133,11 @@ describe('rewards', () => {
     expect(avg({ ...base, firstClear: true }, 'diamonds')).toBeGreaterThan(avg(base, 'diamonds'));
     expect(avg({ ...base, firstClear: true, boss: true }, 'diamonds')).toBeGreaterThan(avg({ ...base, firstClear: true }, 'diamonds'));
     expect(avg(base, 'cards')).toBeGreaterThan(avg({ ...base, stars: 1 }, 'cards'));
+  });
+
+  it('scales coins with difficulty', () => {
+    expect(avg({ ...base, coinMult: 1.5 }, 'coins')).toBeGreaterThan(avg(base, 'coins') * 1.4);
+    expect(avg({ ...base, coinMult: 0.75 }, 'coins')).toBeLessThan(avg(base, 'coins') * 0.8);
   });
 
   it('gives a small consolation for a loss, and never diamonds', () => {
@@ -154,6 +183,12 @@ describe('settings', () => {
     expect(parseSettings({ hpNumbers: 'yes' }).hpNumbers).toBe(true);
     expect(clampSensitivity(1.1)).toBe(1);
     expect(clampSensitivity(0.1)).toBe(0.5);
+  });
+
+  it('remembers a valid difficulty and defaults to medium', () => {
+    expect(defaultSettings().difficulty).toBe('medium');
+    expect(parseSettings({ difficulty: 'hard' }).difficulty).toBe('hard');
+    expect(parseSettings({ difficulty: 'nightmare' }).difficulty).toBe('medium');
   });
 });
 
