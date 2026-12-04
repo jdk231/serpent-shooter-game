@@ -45,7 +45,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     label: 'HARD',
     blurb: 'Tougher, faster serpents, spore storms · Coins ×1.5',
     color: 0xff3355,
-    pressureMult: 1.25,
+    pressureMult: 1.15,
     breachMult: 0.9,
     sporeIntervalMult: 0.72,
     sporeSpeedMult: 1.12,

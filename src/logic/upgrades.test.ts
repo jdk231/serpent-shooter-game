@@ -4,8 +4,13 @@ import { hpBudget, levelConfig } from './levels';
 import { seeded } from './rng';
 import { segmentKinds } from './worm';
 import {
+  MAX_CRIT,
+  MAX_PIERCE,
+  MAX_SHOTS,
+  MAX_SLOW,
   RARITY_INFO,
   UPGRADES,
+  WEAPON_IDS,
   applyOffer,
   basePerm,
   blasterStats,
@@ -59,11 +64,11 @@ describe('rollHand', () => {
 
   it('never offers maxed-out cards', () => {
     const b = newBuild();
-    b.shots = 7;
-    b.pierce = 4;
-    b.critChance = 0.75;
-    b.slow = 0.6;
-    b.weapons = { laser: 5, drones: 5, arc: 5, singularity: 5, lance: 5 };
+    b.shots = MAX_SHOTS;
+    b.pierce = MAX_PIERCE;
+    b.critChance = MAX_CRIT;
+    b.slow = MAX_SLOW;
+    for (const id of WEAPON_IDS) b.weapons[id] = 5;
     b.taken = { overclock: 1, chrono: 1 };
     const rng = seeded(3);
     for (let i = 0; i < 300; i++) {
@@ -73,11 +78,11 @@ describe('rollHand', () => {
 
   it('still deals something when almost everything is maxed', () => {
     const b = newBuild();
-    b.shots = 7;
-    b.pierce = 4;
-    b.critChance = 0.75;
-    b.slow = 0.6;
-    b.weapons = { laser: 5, drones: 5, arc: 5, singularity: 5, lance: 5 };
+    b.shots = MAX_SHOTS;
+    b.pierce = MAX_PIERCE;
+    b.critChance = MAX_CRIT;
+    b.slow = MAX_SLOW;
+    for (const id of WEAPON_IDS) b.weapons[id] = 5;
     b.taken = { overclock: 1, chrono: 1 };
     // Only Plasma Cells and Rapid Cycler remain.
     const hand = rollHand(b, seeded(11));
@@ -102,7 +107,7 @@ describe('weapon cards', () => {
     const b = newBuild();
     applyOffer(b, { def: def('chrono'), rarity: 'legendary' });
     expect(b.pendingKnockback).toBeGreaterThan(0);
-    expect(b.slow).toBeCloseTo(0.25);
+    expect(b.slow).toBeCloseTo(0.15);
     expect(canTake(def('chrono'), b)).toBe(false);
   });
 
@@ -140,10 +145,11 @@ describe('permanent levels', () => {
   });
 
   it('never offers cards for weapons that are still locked in the hangar', () => {
-    const b = newBuild({ ...basePerm(), arc: 0, singularity: 0, lance: 0 });
+    const locked = ['mortar', 'arc', 'singularity', 'lance', 'rail', 'starfall'] as const;
+    const b = newBuild({ ...basePerm(), ...Object.fromEntries(locked.map((k) => [k, 0])) });
     const rng = seeded(9);
     for (let i = 0; i < 500; i++) {
-      for (const o of rollHand(b, rng)) expect(['arc', 'singularity', 'lance']).not.toContain(o.def.id);
+      for (const o of rollHand(b, rng)) expect(locked as readonly string[]).not.toContain(o.def.id);
     }
   });
 });

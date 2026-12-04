@@ -245,4 +245,77 @@ export function makeIcons(scene: Phaser.Scene): void {
       });
     }
   });
+
+  // Wing Cannons: a ship silhouette with a bolt off each wing.
+  make(scene, 'icon-wings', (ctx) => {
+    glowFill(ctx, '#7ff3ff', () => {
+      ctx.moveTo(C, 52);
+      ctx.lineTo(C + 44, 108);
+      ctx.lineTo(C, 94);
+      ctx.lineTo(C - 44, 108);
+      ctx.closePath();
+    });
+    for (const dx of [-40, 40]) {
+      glowStroke(ctx, '#9dff7a', 8, () => {
+        ctx.moveTo(C + dx, 80);
+        ctx.lineTo(C + dx, 16);
+      });
+    }
+  });
+
+  // Flak Mortar: a shell on an arc, bursting.
+  make(scene, 'icon-mortar', (ctx) => {
+    ctx.setLineDash([6, 8]);
+    glowStroke(ctx, 'rgba(255,170,90,0.8)', 4, () => {
+      ctx.moveTo(18, 116);
+      ctx.quadraticCurveTo(46, 6, 92, 50);
+    });
+    ctx.setLineDash([]);
+    glowFill(ctx, '#ff8a3c', () => {
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        const r = i % 2 === 0 ? 30 : 14;
+        const x = 92 + Math.cos(a) * r;
+        const y = 56 + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    });
+    glowFill(ctx, '#fff2b0', () => ctx.arc(92, 56, 8, 0, Math.PI * 2));
+  });
+
+  // Rail Driver: two rails with a slug of light between them.
+  make(scene, 'icon-rail', (ctx) => {
+    for (const dx of [-26, 26]) glowStroke(ctx, '#bdf8ff', 7, () => {
+      ctx.moveTo(C + dx, 118);
+      ctx.lineTo(C + dx, 30);
+    });
+    const g = ctx.createLinearGradient(0, 120, 0, 0);
+    g.addColorStop(0, 'rgba(127,255,212,0)');
+    g.addColorStop(1, 'rgba(220,255,245,1)');
+    ctx.fillStyle = g;
+    ctx.fillRect(C - 10, 6, 20, 110);
+    glowFill(ctx, '#7fffd4', () => ctx.roundRect(C - 14, 14, 28, 30, 8));
+  });
+
+  // Starfall: meteors with burning tails.
+  make(scene, 'icon-starfall', (ctx) => {
+    for (const [x, y, r] of [
+      [88, 88, 18],
+      [44, 60, 12],
+      [100, 30, 9],
+    ]) {
+      const g = ctx.createLinearGradient(x - r * 3, y - r * 3, x, y);
+      g.addColorStop(0, 'rgba(255,106,42,0)');
+      g.addColorStop(1, 'rgba(255,140,60,0.9)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = r * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - r * 3.2, y - r * 3.2);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      glowFill(ctx, '#fff2b0', () => ctx.arc(x, y, r, 0, Math.PI * 2));
+    }
+  });
 }

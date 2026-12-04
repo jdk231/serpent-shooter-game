@@ -46,8 +46,8 @@ publishes to `https://<user>.github.io/<repo>/`.
   - `path.ts` arc-length path · `shapes.ts` + `serpentine.ts` the five route shapes
   - `worm.ts` serpent state: movement, gaps, knockback, armour, head shield
   - `serpents.ts` serpent types (incl. the Leviathan boss and the Eclipse Wyrm final boss)
-  - `levels.ts` the 30-sector campaign + difficulty curve · `difficulty.ts` Easy/Medium/Hard · `balance.ts` core numbers
-  - `upgrades.ts` in-run upgrade cards, rarities, weapon stats
+  - `levels.ts` the 30-sector campaign + difficulty curve · `twists.ts` surges and rage · `difficulty.ts` Easy/Medium/Hard · `balance.ts` core numbers
+  - `upgrades.ts` in-run upgrade cards, rarities, weapon stats, and `estimatePower` (the balance model `balance.test.ts` checks the curve against)
   - `stars.ts` star goals · `economy.ts` weapon unlocks, upgrade costs, rewards, crates
   - `save.ts` local save (v2, migrates v1) and progression rules · `settings.ts` player settings
 - `src/scenes/` — Phaser scenes: `Boot` (draws textures), `Menu`, `Sectors`,
@@ -66,5 +66,6 @@ publishes to `https://<user>.github.io/<repo>/`.
 4. ~~Cards/coins/diamonds: permanent weapon upgrades, weapon unlocks, loot crates~~
 5. ~~Quality of life: pause menu, auto-pause, settings, first-run hint~~
 6. ~~30-sector campaign with a final boss; Easy/Medium/Hard difficulty~~
-7. Polish: sound, more effects
-8. Balance pass from playtesting
+7. ~~Harder, grindier curve; spore-free intro sectors with surges and rage; weapon rebalance + 4 new weapons~~
+8. Polish: sound, more effects
+9. Balance pass from playtesting

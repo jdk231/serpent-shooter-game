@@ -3,8 +3,18 @@ import { randInt, weighted, type Rng } from './rng';
 // ---------------------------------------------------------------------------
 // The armoury: every weapon you can permanently upgrade
 
-export type WeaponKey = 'blaster' | 'laser' | 'drones' | 'arc' | 'singularity' | 'lance';
-export type WeaponRarity = 'common' | 'rare' | 'epic';
+export type WeaponKey =
+  | 'blaster'
+  | 'wings'
+  | 'laser'
+  | 'drones'
+  | 'mortar'
+  | 'arc'
+  | 'singularity'
+  | 'lance'
+  | 'rail'
+  | 'starfall';
+export type WeaponRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export interface ArmoryEntry {
   key: WeaponKey;
@@ -17,8 +27,10 @@ export interface ArmoryEntry {
 
 export const ARMORY: readonly ArmoryEntry[] = [
   { key: 'blaster', name: 'Blaster', rarity: 'common', blurb: 'Your main gun. Always firing.', unlock: null },
+  { key: 'wings', name: 'Wing Cannons', rarity: 'common', blurb: 'Twin side guns that fire straight up.', unlock: null },
   { key: 'laser', name: 'Ricochet Laser', rarity: 'rare', blurb: 'Bounces between segments.', unlock: null },
   { key: 'drones', name: 'Swarm Drones', rarity: 'rare', blurb: 'Homing missiles with splash.', unlock: null },
+  { key: 'mortar', name: 'Flak Mortar', rarity: 'rare', blurb: 'Shells the serpent’s front line.', unlock: { weapon: 'wings', level: 3 } },
   { key: 'arc', name: 'Arc Coil', rarity: 'rare', blurb: 'Chains lightning down the body.', unlock: { weapon: 'blaster', level: 3 } },
   {
     key: 'singularity',
@@ -28,6 +40,14 @@ export const ARMORY: readonly ArmoryEntry[] = [
     unlock: { weapon: 'laser', level: 4 },
   },
   { key: 'lance', name: 'Nova Lance', rarity: 'epic', blurb: 'A beam that pierces everything.', unlock: { weapon: 'drones', level: 4 } },
+  { key: 'rail', name: 'Rail Driver', rarity: 'epic', blurb: 'Charged slugs that punch a line through it.', unlock: { weapon: 'mortar', level: 4 } },
+  {
+    key: 'starfall',
+    name: 'Starfall',
+    rarity: 'legendary',
+    blurb: 'Calls down meteors on the serpent.',
+    unlock: { weapon: 'lance', level: 5 },
+  },
 ];
 
 export const WEAPON_KEYS: readonly WeaponKey[] = ARMORY.map((a) => a.key);
@@ -40,6 +60,7 @@ export const WEAPON_RARITY_INFO: Record<WeaponRarity, { label: string; color: nu
   common: { label: 'COMMON', color: 0x9fb3d9, css: '#b9c8ea', dropWeight: 50 },
   rare: { label: 'RARE', color: 0x4fd8ff, css: '#7fe6ff', dropWeight: 30 },
   epic: { label: 'EPIC', color: 0xc85cff, css: '#dc9bff', dropWeight: 14 },
+  legendary: { label: 'LEGENDARY', color: 0xffc93c, css: '#ffd75a', dropWeight: 6 },
 };
 
 // ---------------------------------------------------------------------------
@@ -86,7 +107,7 @@ function addCards(cards: Cards, key: WeaponKey, n: number): void {
 }
 
 function dropWeapon(rng: Rng, unlocked: readonly WeaponKey[], minRarity?: WeaponRarity): WeaponKey {
-  const order: WeaponRarity[] = ['common', 'rare', 'epic'];
+  const order: WeaponRarity[] = ['common', 'rare', 'epic', 'legendary'];
   let pool = unlocked;
   if (minRarity) {
     const filtered = unlocked.filter((k) => order.indexOf(armory(k).rarity) >= order.indexOf(minRarity));

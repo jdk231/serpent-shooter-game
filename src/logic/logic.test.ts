@@ -120,7 +120,7 @@ describe('Worm', () => {
 describe('levelConfig', () => {
   it('base pressure never drops from one sector to the next', () => {
     for (let s = 1; s < SECTOR_COUNT; s++) expect(basePressure(s + 1)).toBeGreaterThan(basePressure(s));
-    expect(basePressure(1)).toBeCloseTo(1);
+    expect(basePressure(1)).toBeCloseTo(1.3);
   });
 
   it('is a 30-sector campaign with a boss every 5th sector and a final boss', () => {

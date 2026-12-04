@@ -7,6 +7,7 @@ import { levelConfig, SECTOR_COUNT } from '../logic/levels';
 import { loadSave, totalStars } from '../logic/save';
 import { getSettings } from '../logic/settings';
 import { SHAPE_NAMES } from '../logic/shapes';
+import { TWIST_INFO } from '../logic/twists';
 import { currencyBar, roundedPanel, screenHeader, starRow } from '../ui/widgets';
 
 const ROW_H = 150;
@@ -149,7 +150,7 @@ export class SectorsScene extends Phaser.Scene {
     );
     parts.push(
       this.add
-        .text(x + 175, y + 102, locked ? 'Clear the previous sector' : `${SHAPE_NAMES[level.shape]} route`, {
+        .text(x + 175, y + 102, locked ? 'Clear the previous sector' : [`${SHAPE_NAMES[level.shape]} route`, ...level.twists.map((t) => TWIST_INFO[t].name.toLowerCase())].join(' · '), {
           fontFamily: FONT,
           fontSize: '28px',
           color: locked ? '#3a4064' : '#8a93c9',

@@ -18,9 +18,9 @@ import { FAR_LINE, starCount, starGoals } from './stars';
 import { UPGRADES, applyOffer, buildSummary, newBuild } from './upgrades';
 
 describe('save', () => {
-  it('starts with three weapons unlocked and a crate’s worth of diamonds', () => {
+  it('starts with four weapons unlocked and a crate’s worth of diamonds', () => {
     const s = defaultSave();
-    expect(unlockedWeapons(s)).toEqual(['blaster', 'laser', 'drones']);
+    expect(unlockedWeapons(s)).toEqual(['blaster', 'wings', 'laser', 'drones']);
     expect(s.diamonds).toBe(STARTING_DIAMONDS);
     expect(s.diamonds).toBeGreaterThanOrEqual(CRATES[0].cost);
   });
@@ -198,6 +198,6 @@ describe('buildSummary', () => {
     expect(buildSummary(b)).toEqual([]);
     applyOffer(b, { def: UPGRADES.find((d) => d.id === 'plasma')!, rarity: 'rare' });
     applyOffer(b, { def: UPGRADES.find((d) => d.id === 'laser')!, rarity: 'rare' });
-    expect(buildSummary(b)).toEqual(['Ricochet Laser LV 1', 'Damage +30%']);
+    expect(buildSummary(b)).toEqual(['Ricochet Laser LV 1', 'Damage +15%']);
   });
 });

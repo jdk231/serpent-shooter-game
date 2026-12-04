@@ -15,7 +15,7 @@ export const CHEST_HP_FACTOR = 1.5;
 /** Roughly how many cargo pods (upgrade picks) each sector offers. */
 export const CHESTS_PER_SECTOR = 6;
 
-export const CRIT_MULT = 2.5;
+export const CRIT_MULT = 2;
 export const REROLLS_PER_SECTOR = 1;
 export const HULL_MAX = 3;
 export const WEAPON_MAX_LEVEL = 5;

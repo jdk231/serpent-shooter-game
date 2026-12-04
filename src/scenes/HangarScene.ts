@@ -18,7 +18,8 @@ import { currencyBar, floatText, roundedPanel, screenHeader } from '../ui/widget
 
 const PANEL_W = 490;
 const PANEL_H = 440;
-const GAP = 40;
+const GAP = 32;
+const TAP_SLOP = 14;
 
 interface HangarData {
   /** Weapon that was just upgraded (to celebrate it). */
@@ -31,6 +32,16 @@ const pct = (x: number) => `+${Math.round((x - 1) * 100)}%`;
 /** Permanent weapon upgrades: spend weapon cards + coins. */
 export class HangarScene extends Phaser.Scene {
   private backdrop!: Backdrop;
+  private list!: Phaser.GameObjects.Container;
+  private listTop = 0;
+  private minScroll = 0;
+  private scroll = 0;
+  private velocity = 0;
+  private dragging = false;
+  private lastY = 0;
+  private dragStartY = 0;
+  /** How far the current touch has dragged; taps that scrolled don't press buttons. */
+  private moved = 0;
 
   constructor() {
     super('hangar');
@@ -42,21 +53,67 @@ export class HangarScene extends Phaser.Scene {
     const H = L.height;
     const save = loadSave();
     this.backdrop = makeBackdrop(this, W, H);
+    this.scroll = 0;
+    this.velocity = 0;
+    this.dragging = false;
+    this.moved = 0;
     const top = screenHeader(this, 'HANGAR', () => this.scene.start('menu'));
     currencyBar(this, save);
+    // Opaque header so panels scroll underneath it.
+    const headerBottom = top + 40;
+    this.add.rectangle(0, 0, W, headerBottom, 0x05060f, 0.96).setOrigin(0).setDepth(40);
     this.add
-      .text(W / 2, top + 4, 'Cards + coins upgrade a weapon for good.', { fontFamily: FONT, fontSize: '28px', color: '#8a93c9' })
-      .setOrigin(0.5);
+      .text(W / 2, top + 4, 'Cards + coins upgrade a weapon for good. Scroll for more.', {
+        fontFamily: FONT,
+        fontSize: '28px',
+        color: '#8a93c9',
+      })
+      .setOrigin(0.5)
+      .setDepth(60);
 
-    const gridTop = top + 50;
-    const rowGap = Math.min(GAP, Math.max(16, (H - L.safeBottom - gridTop - 3 * PANEL_H) / 3));
+    this.listTop = headerBottom + 16;
+    this.list = this.add.container(0, this.listTop);
+    let focusY = 0;
     ARMORY.forEach((entry, i) => {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const x = W / 2 + (col === 0 ? -1 : 1) * (PANEL_W / 2 + 20) - PANEL_W / 2;
-      const y = gridTop + row * (PANEL_H + rowGap);
+      const y = row * (PANEL_H + GAP);
+      if (data?.upgraded === entry.key) focusY = y;
+      // Build the panel, then move everything it created into the scrolling list.
+      const before = new Set(this.children.list);
       this.panel(save, entry, x, y, data?.upgraded === entry.key);
+      for (const obj of this.children.list.slice()) if (!before.has(obj)) this.list.add(obj);
     });
+    const rows = Math.ceil(ARMORY.length / 2);
+    const contentH = rows * (PANEL_H + GAP);
+    const viewH = H - L.safeBottom - 10 - this.listTop;
+    this.minScroll = Math.min(0, viewH - contentH);
+    // Keep the weapon you just upgraded in view.
+    this.setScroll(-Math.max(0, focusY - 40));
+
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.moved = 0;
+      if (p.y < headerBottom) return;
+      this.dragging = true;
+      this.dragStartY = p.y;
+      this.lastY = p.y;
+      this.velocity = 0;
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!this.dragging) return;
+      const dy = p.y - this.lastY;
+      this.lastY = p.y;
+      this.moved = Math.max(this.moved, Math.abs(p.y - this.dragStartY));
+      if (this.moved < TAP_SLOP) return;
+      this.setScroll(this.scroll + dy);
+      this.velocity = dy * 60;
+    });
+    const release = () => {
+      this.dragging = false;
+    };
+    this.input.on('pointerup', release);
+    this.input.on('pointerupoutside', release);
 
     if (data?.upgraded) {
       const name = armory(data.upgraded).name;
@@ -163,6 +220,7 @@ export class HangarScene extends Phaser.Scene {
         btnY,
         `UPGRADE  ${cost.coins.toLocaleString('en-US')}`,
         () => {
+          if (this.moved >= TAP_SLOP) return; // that was a scroll, not a tap
           const fresh = loadSave();
           const unlocked = upgradeWeapon(fresh, entry.key);
           if (!unlocked) return;
@@ -192,7 +250,17 @@ export class HangarScene extends Phaser.Scene {
     }
   }
 
+  private setScroll(v: number): void {
+    this.scroll = Phaser.Math.Clamp(v, this.minScroll, 0);
+    this.list.y = this.listTop + this.scroll;
+  }
+
   update(_time: number, deltaMs: number): void {
-    this.backdrop.update(Math.min(deltaMs, 50) / 1000);
+    const dt = Math.min(deltaMs, 50) / 1000;
+    this.backdrop.update(dt);
+    if (!this.dragging && Math.abs(this.velocity) > 5) {
+      this.setScroll(this.scroll + this.velocity * dt);
+      this.velocity *= Math.pow(0.04, dt); // fling with friction
+    }
   }
 }

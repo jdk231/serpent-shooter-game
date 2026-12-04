@@ -3,13 +3,23 @@ import { COLORS, FONT, TUNING } from '../config';
 import { HEAD_ID, type Arena, type BurstKind, type Target } from '../game/arena';
 import { Beams } from '../game/fx';
 import { Spores } from '../game/spores';
-import { NovaLance, RicochetLaser, Singularity, SwarmDrones, type Weapon } from '../game/weapons';
+import {
+  FlakMortar,
+  NovaLance,
+  RailDriver,
+  RicochetLaser,
+  Singularity,
+  Starfall,
+  SwarmDrones,
+  WingCannons,
+  type Weapon,
+} from '../game/weapons';
 import { makeBackdrop, type Backdrop } from '../gfx/backdrop';
 import { getLayout } from '../layout';
 import { CRIT_MULT, HULL_MAX, REROLLS_PER_SECTOR } from '../logic/balance';
 import { DIFFICULTIES } from '../logic/difficulty';
 import { sectorReward, type Reward } from '../logic/economy';
-import { hpBudget, levelConfig, levelSpeed, SECTOR_COUNT, type LevelConfig } from '../logic/levels';
+import { hpBudget, levelConfig, levelSpeed, SECTOR_COUNT, SPORES_FROM, type LevelConfig } from '../logic/levels';
 import { Path, type Vec2 } from '../logic/path';
 import {
   anyUpgradeReady,
@@ -25,8 +35,19 @@ import {
 import { blurbText } from '../logic/serpents';
 import { getSettings, updateSettings } from '../logic/settings';
 import { buildShape, SHAPE_NAMES } from '../logic/shapes';
+import { Temper, TWIST_INFO, type TemperEvent } from '../logic/twists';
 import { FAR_LINE, STAR_GOALS, starGoals, type RunResult } from '../logic/stars';
-import { applyOffer, arcStats, blasterStats, buildSummary, newBuild, rollHand, type Build, type Offer } from '../logic/upgrades';
+import {
+  PIERCE_FALLOFF,
+  applyOffer,
+  arcStats,
+  blasterStats,
+  buildSummary,
+  newBuild,
+  rollHand,
+  type Build,
+  type Offer,
+} from '../logic/upgrades';
 import { Worm, type Segment } from '../logic/worm';
 import { makeButton } from '../ui/button';
 import { confirmDialog, openSettings, overlay } from '../ui/overlays';
@@ -118,6 +139,11 @@ function sweepCircle(x0: number, y0: number, x1: number, y1: number, cx: number,
 
 export class GameScene extends Phaser.Scene {
   private level!: LevelConfig;
+  /** Surges and rage for this run. */
+  private temper!: Temper;
+  private temperEvents: TemperEvent[] = [];
+  private surgeToasted = false;
+  private rageGlow!: Phaser.GameObjects.Image;
   private path!: Path;
   private worm!: Worm;
   private backdrop!: Backdrop;
@@ -186,6 +212,9 @@ export class GameScene extends Phaser.Scene {
   init(data: { sector?: number }): void {
     const save = loadSave();
     this.level = levelConfig(data.sector ?? nextSector(save), getSettings().difficulty);
+    this.temper = new Temper(this.level.twists);
+    this.temperEvents = [];
+    this.surgeToasted = false;
     this.views = new Map();
     this.targets = [];
     this.bullets = [];
@@ -272,6 +301,7 @@ export class GameScene extends Phaser.Scene {
 
     const headScale = this.level.serpent.headScale;
     this.head = this.add.image(-300, -300, 'head').setDepth(15).setScale(headScale);
+    this.rageGlow = this.add.image(-300, -300, 'glow').setBlendMode(ADD).setDepth(14).setAlpha(0);
     this.shield = this.add.image(-300, -300, 'ring').setBlendMode(ADD).setDepth(16).setScale(headScale);
     this.headLabel = this.add
       .text(0, 0, '', { fontFamily: FONT, fontSize: '38px', fontStyle: 'bold', color: '#fff7a0', stroke: '#2a0636', strokeThickness: 8 })
@@ -320,7 +350,16 @@ export class GameScene extends Phaser.Scene {
       this.level.serpent.sporeVolley,
     );
     this.picker = new UpgradePicker(this);
-    this.weapons = [new RicochetLaser(), new SwarmDrones(), new Singularity(), new NovaLance()];
+    this.weapons = [
+      new WingCannons(),
+      new RicochetLaser(),
+      new SwarmDrones(),
+      new FlakMortar(),
+      new Singularity(),
+      new NovaLance(),
+      new RailDriver(),
+      new Starfall(),
+    ];
     const scene = this;
     this.arena = {
       scene: this,
@@ -384,12 +423,18 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5)
       .setDepth(100);
+    let introAt = 0;
     if (serpent.boss) {
       this.banner(this.level.sector === SECTOR_COUNT ? '⚠ FINAL SECTOR ⚠' : '⚠ WARNING ⚠', '#ff5577');
       this.time.delayedCall(1300, () => this.banner(serpent.name.toUpperCase(), '#ff7a8f', blurbText(serpent)));
+      introAt = 3000;
     } else {
       this.banner(`SECTOR ${this.level.sector}`, '#e9fbff', `${serpent.name} · ${SHAPE_NAMES[this.level.shape]}`);
+      introAt = 1700;
     }
+    const notes: [string, string, string][] = this.level.twists.map((t) => [TWIST_INFO[t].name, TWIST_INFO[t].color, TWIST_INFO[t].blurb]);
+    if (this.level.sector === SPORES_FROM) notes.unshift(['IT FIRES BACK!', '#c8ff8a', 'From now on serpents spit spores. Dodge them!']);
+    notes.forEach(([title, color, sub], i) => this.time.delayedCall(introAt + i * 1800, () => this.banner(title, color, sub)));
 
     // --- Input: relative drag, so your thumb never hides the ship -------
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -429,14 +474,17 @@ export class GameScene extends Phaser.Scene {
     if (playing) {
       this.updateShip(dt);
       const drag = this.weapons.reduce((m, w) => m * (w.drag ?? 1), 1);
-      this.worm.update(dt, (1 - this.build.slow) * drag);
+      this.temperEvents.length = 0;
+      const temper = this.temper.update(dt, this.worm.remainingFraction, this.temperEvents);
+      for (const e of this.temperEvents) this.onTemper(e);
+      this.worm.update(dt, (1 - this.build.slow) * drag * temper);
       this.maxProgress = Math.max(this.maxProgress, this.worm.headD / this.path.length);
     }
     this.layoutWorm(dt);
     if (playing) {
       this.updateFiring(dt);
       for (const w of this.weapons) w.update(dt, this.arena);
-      this.updateSpores(dt);
+      if (this.level.spores) this.updateSpores(dt);
       this.updateCapsules(dt);
     }
     this.updateBullets(dt, playing);
@@ -519,7 +567,8 @@ export class GameScene extends Phaser.Scene {
       this.head.setPosition(hp.x, hp.y).setRotation(this.path.angleAt(this.worm.headD)).setAlpha(appear);
       this.headFlash = Math.max(0, this.headFlash - dt);
       if (this.headFlash > 0) this.head.setTintFill(0xffffff);
-      else this.head.setTint(this.level.serpent.headTint);
+      else this.head.setTint(this.temper.rage > 0 ? 0xff5a5a : this.level.serpent.headTint);
+      this.updateRageGlow(hp.x, hp.y);
 
       const shielded = !this.worm.headVulnerable;
       this.shield.setVisible(shielded);
@@ -583,7 +632,43 @@ export class GameScene extends Phaser.Scene {
     this.head.setVisible(false);
     this.shield.setVisible(false);
     this.headLabel.setVisible(false);
+    this.rageGlow.setVisible(false);
     this.targets = this.targets.filter((t) => t.id !== HEAD_ID);
+  }
+
+  private onTemper(e: TemperEvent): void {
+    if (e === 'surge') {
+      if (!this.surgeToasted) this.toast('SURGE!', '#ffb347');
+      this.surgeToasted = true;
+      this.shake(250, 0.005);
+    } else if (e === 'rage1') {
+      this.banner('ENRAGED!', '#ff5577', 'It’s moving faster');
+      this.shake(300, 0.008);
+      this.emitFire.explode(30, this.head.x, this.head.y);
+    } else if (e === 'rage2') {
+      this.banner('FRENZY!', '#ff3355', 'Finish it!');
+      this.shake(350, 0.01);
+      this.emitFire.explode(40, this.head.x, this.head.y);
+    }
+  }
+
+  /** Orange glow building before a surge, bright while surging, red pulse while enraged. */
+  private updateRageGlow(x: number, y: number): void {
+    const t = this.time.now / 1000;
+    const scale = this.level.serpent.headScale;
+    const warn = this.temper.warning;
+    if (this.temper.surging) {
+      this.rageGlow.setTint(0xffb347).setAlpha(0.9).setScale(2.6 * scale);
+    } else if (warn > 0) {
+      this.rageGlow.setTint(0xffb347).setAlpha(warn * (0.5 + 0.5 * Math.sin(t * 30))).setScale((1.4 + warn) * scale);
+    } else if (this.temper.rage > 0) {
+      const k = this.temper.rage;
+      this.rageGlow.setTint(0xff3355).setAlpha(0.35 + 0.25 * k * (0.5 + 0.5 * Math.sin(t * (6 + 4 * k)))).setScale((1.8 + 0.4 * k) * scale);
+    } else {
+      this.rageGlow.setAlpha(0);
+      return;
+    }
+    this.rageGlow.setPosition(x, y);
   }
 
   private burst(kind: BurstKind, x: number, y: number): void {
@@ -685,10 +770,12 @@ export class GameScene extends Phaser.Scene {
         const isCrit = crit > 0 && Math.random() < crit;
         if (isCrit) this.burst('crit', hx, hy);
         const bodyIndex = best.id === HEAD_ID ? -1 : this.worm.segments.findIndex((seg) => seg.id === best!.id);
-        this.damageTarget(best.id, b.damage * (isCrit ? CRIT_MULT : 1), hx, hy);
-        if (bodyIndex >= 0) this.tryArc(bodyIndex, hx, hy);
+        const hitDamage = b.damage * (isCrit ? CRIT_MULT : 1);
+        this.damageTarget(best.id, hitDamage, hx, hy);
+        if (bodyIndex >= 0) this.tryArc(bodyIndex, hx, hy, hitDamage);
         if (b.pierceLeft > 0) {
           b.pierceLeft--;
+          b.damage *= PIERCE_FALLOFF;
           x0 = hx;
           y0 = hy;
         } else {
@@ -699,7 +786,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Arc Coil: chance for a blaster hit to chain lightning along the body. */
-  private tryArc(index: number, x: number, y: number): void {
+  private tryArc(index: number, x: number, y: number, hitDamage: number): void {
     const s = arcStats(this.build);
     if (!s || Math.random() >= s.chance) return;
     const segs = this.worm.segments;
@@ -721,7 +808,7 @@ export class GameScene extends Phaser.Scene {
       px = t.x;
       py = t.y;
     }
-    for (const t of chain) this.damageTarget(t.id, s.damage, t.x, t.y);
+    for (const t of chain) this.damageTarget(t.id, hitDamage * s.fraction, t.x, t.y);
   }
 
   private killBullet(b: Bullet): void {
@@ -1102,18 +1189,18 @@ Serpent destroyed: ${Math.round(run.destroyed * 100)}%`, {
         .setOrigin(0.5),
     );
     y += 50;
-    root.add(
-      this.add
-        .text(W / 2, y, blurbText(serpent), {
-          fontFamily: FONT,
-          fontSize: '28px',
-          color: '#6b7299',
-          align: 'center',
-          wordWrap: { width: 900 },
-        })
-        .setOrigin(0.5, 0),
-    );
-    y += 110;
+    const about = this.add
+      .text(W / 2, y, [blurbText(serpent), ...this.level.twists.map((t) => `${TWIST_INFO[t].name}: ${TWIST_INFO[t].blurb}`)].join('\n'), {
+        fontFamily: FONT,
+        fontSize: '28px',
+        color: '#6b7299',
+        align: 'center',
+        lineSpacing: 6,
+        wordWrap: { width: 900 },
+      })
+      .setOrigin(0.5, 0);
+    root.add(about);
+    y += Math.max(110, about.height + 50);
 
     // What you've picked up this sector.
     const lines = buildSummary(this.build);

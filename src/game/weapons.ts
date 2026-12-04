@@ -1,5 +1,14 @@
 import * as Phaser from 'phaser';
-import { droneStats, lanceStats, laserStats, singularityStats } from '../logic/upgrades';
+import {
+  droneStats,
+  lanceStats,
+  laserStats,
+  mortarStats,
+  railStats,
+  singularityStats,
+  starfallStats,
+  wingStats,
+} from '../logic/upgrades';
 import { nearestTarget, type Arena, type Target } from './arena';
 
 const ADD = Phaser.BlendModes.ADD;
@@ -151,14 +160,16 @@ export class Singularity implements Weapon {
   private timer = 2;
   private shot: { sprite: Phaser.GameObjects.Image; tx: number; ty: number } | null = null;
   private wells: Well[] = [];
+  private dragMult = 1;
 
   get drag(): number {
-    return this.wells.length ? 0.4 : 1;
+    return this.wells.length ? this.dragMult : 1;
   }
 
   update(dt: number, a: Arena): void {
     const s = singularityStats(a.build);
     if (!s) return;
+    this.dragMult = s.drag;
 
     this.timer -= dt;
     if (this.timer <= 0 && !this.shot && a.targets.length) {
@@ -276,5 +287,242 @@ export class NovaLance implements Weapon {
   destroy(): void {
     this.g?.destroy();
     this.g = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+interface Bolt {
+  sprite: Phaser.GameObjects.Image;
+  damage: number;
+}
+
+/** Two wing guns firing straight up beside the blaster. */
+export class WingCannons implements Weapon {
+  private timer = 0.3;
+  private bolts: Bolt[] = [];
+
+  update(dt: number, a: Arena): void {
+    const s = wingStats(a.build);
+    if (!s) return;
+    this.timer -= dt;
+    if (this.timer <= 0) {
+      this.timer += s.interval;
+      for (const side of [-1, 1]) {
+        const sprite = a.scene.add
+          .image(a.ship.x + side * s.offset, a.ship.y - 10, 'bullet')
+          .setTint(0x9dff7a)
+          .setScale(0.7)
+          .setBlendMode(ADD)
+          .setDepth(25);
+        this.bolts.push({ sprite, damage: s.damage });
+      }
+    }
+    const step = 1500 * dt;
+    this.bolts = this.bolts.filter((b) => {
+      const y0 = b.sprite.y;
+      b.sprite.y -= step;
+      const x = b.sprite.x;
+      // Anything the bolt passed this frame (it moves fast).
+      const hit = a.targets.find((t) => Math.abs(t.x - x) <= t.r + 8 && t.y <= y0 + t.r && t.y >= b.sprite.y - t.r);
+      if (hit) {
+        a.damage(hit.id, b.damage, x, hit.y + hit.r * 0.6);
+        b.sprite.destroy();
+        return false;
+      }
+      if (b.sprite.y < -60) {
+        b.sprite.destroy();
+        return false;
+      }
+      return true;
+    });
+  }
+
+  destroy(): void {
+    this.bolts.forEach((b) => b.sprite.destroy());
+    this.bolts = [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+interface Shell {
+  sprite: Phaser.GameObjects.Image;
+  x0: number;
+  y0: number;
+  targetId: number;
+  tx: number;
+  ty: number;
+  t: number;
+  flight: number;
+}
+
+/** Lobs flak shells at the segment closest to breaking through; they burst on impact. */
+export class FlakMortar implements Weapon {
+  private timer = 1;
+  private shells: Shell[] = [];
+
+  update(dt: number, a: Arena): void {
+    const s = mortarStats(a.build);
+    if (!s) return;
+    this.timer -= dt;
+    if (this.timer <= 0 && a.targets.length) {
+      this.timer = s.interval;
+      const front = a.targets.reduce((best, t) => (t.d > best.d ? t : best));
+      const sprite = a.scene.add.image(a.ship.x, a.ship.y - 40, 'glow').setTint(0xff8a3c).setScale(0.32).setBlendMode(ADD).setDepth(27);
+      const flight = 0.45 + Math.min(0.35, Math.abs(a.ship.y - front.y) / 3000);
+      this.shells.push({ sprite, x0: a.ship.x, y0: a.ship.y - 40, targetId: front.id, tx: front.x, ty: front.y, t: 0, flight });
+    } else if (this.timer <= 0) {
+      this.timer = 0.2;
+    }
+
+    this.shells = this.shells.filter((sh) => {
+      sh.t += dt;
+      // Follow the target while it moves.
+      const t = a.targetById(sh.targetId);
+      if (t) {
+        sh.tx = t.x;
+        sh.ty = t.y;
+      }
+      const k = Math.min(1, sh.t / sh.flight);
+      const arcH = 160 * Math.sin(Math.PI * k);
+      sh.sprite.setPosition(sh.x0 + (sh.tx - sh.x0) * k, sh.y0 + (sh.ty - sh.y0) * k - arcH).setScale(0.32 + 0.12 * Math.sin(Math.PI * k));
+      if (k < 1) return true;
+      sh.sprite.destroy();
+      a.burst('boom', sh.tx, sh.ty);
+      const r2 = s.radius * s.radius;
+      const caught = a.targets.filter((o) => (o.x - sh.tx) ** 2 + (o.y - sh.ty) ** 2 <= r2);
+      for (const o of caught) a.damage(o.id, o.id === sh.targetId ? s.damage : s.damage * s.splashFraction, o.x, o.y);
+      return false;
+    });
+  }
+
+  destroy(): void {
+    this.shells.forEach((s) => s.sprite.destroy());
+    this.shells = [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+/** Charges up, then fires a slug that punches through every segment in a line. */
+export class RailDriver implements Weapon {
+  private timer = 2;
+  private charge: Phaser.GameObjects.Image | null = null;
+
+  update(dt: number, a: Arena): void {
+    const s = railStats(a.build);
+    if (!s) return;
+    this.charge ??= a.scene.add.image(0, 0, 'glow').setTint(0x7fffd4).setBlendMode(ADD).setDepth(31);
+    this.timer -= dt;
+    const charging = Math.max(0, 1 - this.timer / 0.8);
+    this.charge
+      .setPosition(a.ship.x, a.ship.y - 70)
+      .setScale(0.2 + 0.5 * charging)
+      .setAlpha(charging * (0.7 + 0.3 * Math.random()));
+    if (this.timer > 0) return;
+    if (!a.targets.length) {
+      this.timer = 0.2;
+      return;
+    }
+    this.timer = s.interval;
+
+    // Aim at the segment closest to breaking through.
+    const front = a.targets.reduce((best, t) => (t.d > best.d ? t : best));
+    const x0 = a.ship.x;
+    const y0 = a.ship.y - 70;
+    let dx = front.x - x0;
+    let dy = front.y - y0;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const reach = 3000;
+    const caught = a.targets.filter((t) => {
+      const along = (t.x - x0) * dx + (t.y - y0) * dy;
+      if (along < 0) return false;
+      const off = Math.abs((t.x - x0) * dy - (t.y - y0) * dx);
+      return off <= s.width / 2 + t.r;
+    });
+    a.beams.add([x0, y0, x0 + dx * reach, y0 + dy * reach], 0x7fffd4, s.width, 0.22);
+    a.beams.add([x0, y0, x0 + dx * reach, y0 + dy * reach], 0xffffff, s.width / 3, 0.22);
+    for (const t of caught) a.damage(t.id, s.damage, t.x, t.y);
+    a.burst('hit', x0, y0);
+  }
+
+  destroy(): void {
+    this.charge?.destroy();
+    this.charge = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+interface Meteor {
+  sprite: Phaser.GameObjects.Image;
+  tail: Phaser.GameObjects.Image;
+  targetId: number;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+}
+
+/** Meteors rain down on random segments and explode. */
+export class Starfall implements Weapon {
+  private timer = 2;
+  private meteors: Meteor[] = [];
+
+  update(dt: number, a: Arena): void {
+    const s = starfallStats(a.build);
+    if (!s) return;
+    this.timer -= dt;
+    if (this.timer <= 0 && a.targets.length) {
+      this.timer = s.interval;
+      for (let k = 0; k < s.meteors; k++) {
+        const t = a.targets[Math.floor(Math.random() * a.targets.length)];
+        const x = t.x + (Math.random() - 0.5) * 300;
+        const y = -80 - k * 120;
+        const tail = a.scene.add.image(x, y, 'glow').setTint(0xff6a2a).setScale(0.5, 1.4).setBlendMode(ADD).setDepth(26);
+        const sprite = a.scene.add.image(x, y, 'glow').setTint(0xfff2b0).setScale(0.38).setBlendMode(ADD).setDepth(27);
+        this.meteors.push({ sprite, tail, targetId: t.id, x, y, tx: t.x, ty: t.y });
+      }
+    } else if (this.timer <= 0) {
+      this.timer = 0.2;
+    }
+
+    const speed = 1700 * dt;
+    this.meteors = this.meteors.filter((m) => {
+      const t = a.targetById(m.targetId);
+      if (t) {
+        m.tx = t.x;
+        m.ty = t.y;
+      }
+      const dx = m.tx - m.x;
+      const dy = m.ty - m.y;
+      const len = Math.hypot(dx, dy) || 1;
+      if (len > speed) {
+        m.x += (dx / len) * speed;
+        m.y += (dy / len) * speed;
+        m.sprite.setPosition(m.x, m.y);
+        m.tail.setPosition(m.x - (dx / len) * 40, m.y - (dy / len) * 40).setRotation(Math.atan2(dy, dx) - Math.PI / 2);
+        return true;
+      }
+      m.sprite.destroy();
+      m.tail.destroy();
+      a.burst('boom', m.tx, m.ty);
+      a.burst('boom', m.tx, m.ty);
+      const r2 = s.radius * s.radius;
+      const caught = a.targets.filter((o) => (o.x - m.tx) ** 2 + (o.y - m.ty) ** 2 <= r2);
+      for (const o of caught) a.damage(o.id, o.id === m.targetId ? s.damage : s.damage * s.splashFraction, o.x, o.y);
+      return false;
+    });
+  }
+
+  destroy(): void {
+    this.meteors.forEach((m) => {
+      m.sprite.destroy();
+      m.tail.destroy();
+    });
+    this.meteors = [];
   }
 }
